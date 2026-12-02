@@ -6,7 +6,7 @@ import {
   semanaDe, etiquetaSemana, corteDeLaSemana, tablaComoVamos, aVinetas, tituloAnotacion,
   armarInforme, redaccionBase, encabezadoObservacion, fechaColumna, avisosNotas, huellaNotas, nombrePropio,
   porcentaje, controlarRedaccion, huellaItem, normHora,
-  notasDeSedeComoItems,
+  notasDeSedeComoItems, esGeneral,
 } from '../src/lib/informe.js'
 
 let fallas = 0
@@ -77,7 +77,7 @@ igual(inf.columnaObjetivo, 'Objetivo 2do Ingreso 2026', 'informe: columna objeti
 igual(inf.reuniones[0].sede, 'Morón 12/08 8:30 HS', 'informe: reunión con sede, fecha y hora')
 igual(inf.reuniones[0].resultado, ['banner listo', 'horario se mantiene'], 'informe: resultado en viñetas')
 igual(inf.auditorias[0], { id: 'f6', sede: 'Pilar', resultado: ['Bien'], acciones: ['Más redes'] }, 'informe: auditoría')
-igual(inf.observaciones.map(encabezadoObservacion), ['10/08 – Gonzalez Catán:', '13/08 – Salesforce:', '14/08:', 'Durante la semana:'], 'informe: observaciones por fecha, tipo raro incluido y "toda la semana" al final')
+igual(inf.observaciones.map(encabezadoObservacion), ['Generales:', '10/08 – Gonzalez Catán:', '13/08 – Salesforce:', '14/08:'], 'informe: generales primero, después por fecha (tipo raro incluido)')
 igual(redaccionBase(items[2]).texto, 'envío de actualización de avances', 'redacción base de una observación')
 const conIA = armarInforme({ semana: semanaDe('2026-08-14'), tabla, fechaCorte: '2026-08-14', items, redaccion: { f2: { motivo: ['Acciones comerciales.'], resultado: ['Se generó el banner.'] } }, sedes: data })
 igual(conIA.reuniones[0].resultado, ['Se generó el banner.'], 'informe: usa la redacción de Claude cuando la hay')
@@ -129,6 +129,20 @@ igual(controlarRedaccion({ tipo: 'observacion', resultado: 'confeccion de banner
   igual(r.map(x => x.sede), ['MORÓN - BUENOS AIRES', 'PILAR - BUENOS AIRES'], 'notas de sede: nombre de la sede por código (022 = 22)')
   ok(r.every(x => x.tipo === 'observacion' && x.fuente === 'ficha' && x.id.startsWith('n')), 'notas de sede: entran como observación marcada')
   igual(notasDeSedeComoItems(notas, '2026-11-23', '2026-11-29', sedesN, ya)[0].id, r[0].id, 'notas de sede: id estable')
+}
+
+// Observación general (sin sede): va primero en Observaciones
+{
+  const its = [
+    { id: 'a', fecha: '2026-12-01', tipo: 'observacion', sede: 'PILAR', motivo: 'x' },
+    { id: 'd', fecha: '2026-12-04', tipo: 'observacion', sede: '', motivo: 'con fecha y sin sede' },
+    { id: 'b', fecha: '2026-12-02', tipo: 'semana', sede: '', motivo: 'General de la zona' },
+    { id: 'c', fecha: '2026-12-03', tipo: 'semana', sede: 'Campaña redes', motivo: 'y' },
+  ]
+  ok(esGeneral(its[2]) && !esGeneral(its[0]) && !esGeneral(its[1]) && !esGeneral(its[3]), 'observación general: solo la de toda la semana sin sede')
+  const inf = armarInforme({ semana: semanaDe('2026-12-02'), campanaNombre: 'X', tabla: { filas: [], totales: {} }, fechaCorte: '2026-11-27', items: its, redaccion: {}, sedes: [] })
+  igual(inf.observaciones.map(o => o.id), ['b', 'a', 'd', 'c'], 'observación general: primero las generales, después por sede y de la semana')
+  igual(encabezadoObservacion(inf.observaciones[0]), 'Generales:', 'observación general: encabezado en el informe')
 }
 
 if (fallas) { console.log(`\n${fallas} prueba(s) fallaron`); process.exit(1) }

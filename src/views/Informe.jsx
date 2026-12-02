@@ -2,10 +2,10 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { C, F, panel, rotulo, cifra } from '../lib/theme'
 import { hoyIso, fmtFecha } from '../lib/formato'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { obtenerBitacora, redactarInforme, obtenerNotasTodas } from '../hooks/useSheets'
+import { obtenerBitacora, redactarInforme, obtenerNotasTodas, agregarBitacora } from '../hooks/useSheets'
 import {
   semanaDe, sumarDias, etiquetaSemana, corteDeLaSemana, tablaComoVamos, armarInforme,
-  redaccionBase, huellaNotas, huellaItem, avisosNotas, tituloAnotacion, ddmm, fmtPct, controlarRedaccion, notasDeSedeComoItems,
+  redaccionBase, huellaNotas, huellaItem, avisosNotas, tituloAnotacion, ddmm, fmtPct, controlarRedaccion, notasDeSedeComoItems, esGeneral,
 } from '../lib/informe'
 import { descargarDocx, htmlInforme } from '../lib/informeDocx'
 import ImportarWord from '../components/ImportarWord'
@@ -110,9 +110,9 @@ function Anotacion({ it, titulo, txt, origen, motivoRevisar, bloqueado, onCambio
   return (
     <div style={{ ...panel({ padding: 16 }), borderLeft: `4px solid ${tipo === 'reunion' ? C.navy : tipo === 'auditoria' ? C.warn : C.celeste}` }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-        <span style={{ ...rotulo, color: C.navy }}>{ETIQUETA_TIPO[tipo]}</span>
+        <span style={{ ...rotulo, color: C.navy }}>{esGeneral(it) ? 'Observación general' : ETIQUETA_TIPO[tipo]}</span>
         <span style={{ fontWeight: 800, fontSize: 15, color: C.ink }}>
-          {tipo === 'semana' ? 'Durante la semana' : ddmm(it.fecha)}{it.hora ? ` · ${it.hora} HS` : ''}{titulo ? ` — ${titulo}` : ''}
+          {esGeneral(it) ? 'Sin sede · va primero en Observaciones' : tipo === 'semana' ? 'Durante la semana' : ddmm(it.fecha)}{it.hora ? ` · ${it.hora} HS` : ''}{titulo ? ` — ${titulo}` : ''}
         </span>
         {it.fuente === 'ficha' && <span style={{ fontSize: 11, fontWeight: 700, color: C.navy, background: 'rgba(27,42,107,.08)', borderRadius: 999, padding: '2px 8px' }}>De la ficha de la sede</span>}
         <span style={{ marginLeft: 'auto', fontSize: 11.5, fontWeight: 700, color: etiquetaOrigen[1], fontFamily: F.mono }}>{etiquetaOrigen[0]}</span>
@@ -468,14 +468,63 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
               ))}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {['auditoria', 'reunion', 'observacion', 'semana'].flatMap(t => items.filter(it => tipoDe(it) === t)).map(it => (
+              {[...['auditoria', 'reunion'].flatMap(t => items.filter(it => tipoDe(it) === t)), ...items.filter(esGeneral),
+                ...['observacion', 'semana'].flatMap(t => items.filter(it => tipoDe(it) === t && !esGeneral(it)))].map(it => (
                 <Anotacion key={it.id} it={it} titulo={tituloAnotacion(it.sede, listaSedes)} bloqueado={redactando}
                   txt={textos[it.id] || {}} origen={origen[it.id]} motivoRevisar={revisar[it.id]} onCambio={(c, v) => cambiar(it.id, c, v)} />
               ))}
             </div>
           </>
         )}
+
+        {bitacora && (
+          <ObservacionGeneral semana={semana} bloqueado={redactando || cargando}
+            onGuardada={() => { setMensaje('Observación general agregada al informe.'); cargar() }} />
+        )}
       </section>
+    </div>
+  )
+}
+
+// Panel para escribir una observación general de la semana, sin sede.
+// Se guarda en la pestaña bitacora (tipo "Toda la semana", sede vacía) y en
+// el informe sale primero dentro de "Observaciones".
+function ObservacionGeneral({ semana, bloqueado, onGuardada }) {
+  const [texto, setTexto] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState(null)
+  const idLote = useRef(null)
+  const guardarla = async () => {
+    const t = texto.trim()
+    if (!t || guardando) return
+    const hoy = hoyIso()
+    const fecha = hoy < semana.lunes ? semana.lunes : hoy > semana.domingo ? semana.viernes : hoy
+    if (!idLote.current) idLote.current = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random())
+    setGuardando(true); setError(null)
+    try {
+      await agregarBitacora([{ fecha, tipo: 'semana', sede: '', hora: '', motivo: t, resultado: '', acciones: '' }], idLote.current)
+      setTexto(''); idLote.current = null
+      onGuardada?.()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+  return (
+    <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px dashed ${C.rule}` }}>
+      <label htmlFor="obs-general" style={{ display: 'block', fontWeight: 800, fontSize: 14, color: C.ink, marginBottom: 4 }}>Observación general de la semana</label>
+      <div style={{ fontSize: 12.5, color: C.inkSoft, marginBottom: 8 }}>Para lo que no es de ninguna sede en particular (la zona, el equipo, campañas, temas administrativos). Sale primero en «Observaciones» del informe y Gemini la redacta como el resto.</div>
+      <textarea id="obs-general" value={texto} onChange={e => setTexto(e.target.value)} rows={4} disabled={bloqueado || guardando}
+        placeholder="Ej.: esta semana se reforzó la difusión en redes de toda la zona…"
+        style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: `1px solid ${C.rule}`, fontFamily: F.body, fontSize: 14, resize: 'vertical' }} />
+      {error && <div role="alert" style={{ color: C.crimson, fontSize: 12.5, marginTop: 6 }}>No se pudo guardar: {error}</div>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+        <button onClick={guardarla} disabled={!texto.trim() || bloqueado || guardando} className="btn-press"
+          style={{ padding: '9px 16px', borderRadius: 8, border: 'none', background: C.navy, color: '#fff', fontWeight: 700, fontSize: 13.5, cursor: !texto.trim() || guardando ? 'default' : 'pointer', opacity: !texto.trim() || guardando ? 0.5 : 1, fontFamily: F.body }}>
+          {guardando ? 'Guardando…' : 'Agregar al informe'}
+        </button>
+      </div>
     </div>
   )
 }

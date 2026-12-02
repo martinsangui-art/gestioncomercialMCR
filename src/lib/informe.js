@@ -167,6 +167,11 @@ export function avisosNotas(items, sinFecha) {
 
 // Arma el informe completo a partir del corte, las notas y su redacción
 // (redaccion[id] = { motivo, resultado, acciones, texto }).
+// Observación general: de toda la semana y sin sede (la que se carga desde el
+// panel "Observación general"). Una observación con fecha y sin sede sigue
+// saliendo con su fecha, como siempre.
+export const esGeneral = (it) => it.tipo === 'semana' && !String(it.sede || '').trim()
+
 export function armarInforme({ semana, campanaNombre, tabla, fechaCorte, items, redaccion, sedes }) {
   const red = (it) => redaccion?.[it.id] || redaccionBase(it)
   const tipo = (it) => TIPOS.has(it.tipo) ? it.tipo : 'observacion'
@@ -179,10 +184,14 @@ export function armarInforme({ semana, campanaNombre, tabla, fechaCorte, items, 
     motivo: red(it).motivo || [], resultado: red(it).resultado || [],
   }))
   const porFecha = (a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0)
-  const obs = items.filter(it => tipo(it) === 'observacion').sort(porFecha).map(it => ({
+  // Observaciones generales: sin sede, van primero en "Observaciones"
+  const generales = items.filter(esGeneral).sort(porFecha).map(it => ({
+    id: it.id, cuando: 'Generales', titulo: '', texto: red(it).texto || '',
+  }))
+  const obs = items.filter(it => tipo(it) === 'observacion' && !esGeneral(it)).sort(porFecha).map(it => ({
     id: it.id, cuando: [ddmm(it.fecha), it.hora ? `${normHora(it.hora)} HS` : ''].filter(Boolean).join(' '), titulo: tituloAnotacion(it.sede, sedes), texto: red(it).texto || '',
   }))
-  const semanaEntera = items.filter(it => tipo(it) === 'semana').map(it => ({
+  const semanaEntera = items.filter(it => tipo(it) === 'semana' && !esGeneral(it)).map(it => ({
     id: it.id, cuando: 'Durante la semana', titulo: tituloAnotacion(it.sede, sedes), texto: red(it).texto || '',
   }))
   return {
@@ -190,7 +199,7 @@ export function armarInforme({ semana, campanaNombre, tabla, fechaCorte, items, 
     periodo: etiquetaSemana(semana),
     columnaObjetivo: `Objetivo ${campanaNombre || ''}`.trim(),
     columnaCorte: fechaCorte ? fechaColumna(fechaCorte) : '',
-    tabla, auditorias, reuniones, observaciones: [...obs, ...semanaEntera],
+    tabla, auditorias, reuniones, observaciones: [...generales, ...obs, ...semanaEntera],
   }
 }
 
