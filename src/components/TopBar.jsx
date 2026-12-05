@@ -78,7 +78,7 @@ function SelectorCampana({ campanas, campanaActiva, onCampana }) {
   )
 }
 
-export default function TopBar({ view, onView, campanaActiva, campanas, onCampana, onLogout, onBuscar, recargando }) {
+export default function TopBar({ view, onView, campanaActiva, campanas, onCampana, onLogout, onBuscar, recargando, hayNovedades, onNovedades }) {
   const isMobile = useIsMobile()
   const nav = (
     <nav aria-label="Secciones" className="topbar-nav" style={{ display: 'flex', alignItems: 'stretch', height: isMobile ? 44 : '100%', gap: 2, flex: 1, minWidth: 0, overflowX: 'auto' }}>
@@ -132,6 +132,17 @@ export default function TopBar({ view, onView, campanaActiva, campanas, onCampan
             }}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
               {!isMobile && <>Buscar sede<kbd style={{ fontFamily: F.mono, fontSize: 10.5, color: 'rgba(255,255,255,0.55)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 4, padding: '1px 5px' }}>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></>}
+            </button>
+          )}
+          {onNovedades && (
+            <button onClick={onNovedades} title="Novedades de la app" aria-label={hayNovedades ? 'Novedades de la app (hay nuevas)' : 'Novedades de la app'} className="btn-press" style={{
+              position: 'relative', width: 36, height: 36, borderRadius: 8, border: '1px solid rgba(255,255,255,0.14)', background: 'transparent',
+              color: 'rgba(255,255,255,0.75)', cursor: 'pointer', display: 'grid', placeItems: 'center',
+            }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z" /><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
+              </svg>
+              {hayNovedades && <span aria-hidden="true" style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: 999, background: C.crimson, boxShadow: '0 0 0 2px ' + C.ink }} />}
             </button>
           )}
           {campanas?.length > 0 && <SelectorCampana campanas={campanas} campanaActiva={campanaActiva} onCampana={onCampana} />}
