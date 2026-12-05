@@ -10,8 +10,10 @@ import LineaSemana from './components/LineaSemana'
 import FichaSede from './components/FichaSede'
 import BuscadorSedes from './components/BuscadorSedes'
 import { calcularParaLlamar, ultimaNotaPorSede } from './lib/analisis'
-import { fmtFecha, siglasSedes } from './lib/formato'
+import { fmtFecha, siglasSedes, hoyIso } from './lib/formato'
 import Login from './components/Login'
+import Novedades from './components/Novedades'
+import { NOVEDADES, novedadesPendientes, marcarVistas } from './lib/novedades'
 import Dashboard from './views/Dashboard'
 import { precargarAssetsPDF } from './lib/assetsPDF'
 // Las secciones que no son la de entrada se bajan recién cuando se abren
@@ -114,6 +116,18 @@ function Aviso({ aviso, onClose }) {
 
 function AppShell({ onLogout }) {
   const [view, setView] = useState('dashboard')
+  // Novedades: al entrar, si hay algo que este dispositivo no vio, sale el cartel
+  const [pendientesNov, setPendientesNov] = useState(() => novedadesPendientes(hoyIso()))
+  const [novedades, setNovedades] = useState(null) // null | { lista, todas }
+  useEffect(() => {
+    if (!pendientesNov.length) return
+    const t = setTimeout(() => setNovedades({ lista: pendientesNov, todas: false }), 900)
+    return () => clearTimeout(t)
+  }, []) // eslint-disable-line
+  const cerrarNovedades = () => {
+    marcarVistas(NOVEDADES.map(n => n.id))
+    setPendientesNov([]); setNovedades(null)
+  }
   const [sedesComparacion, setSedesComparacion] = useState([])
   const [uploaderAbierto, setUploaderAbierto] = useState(null) // null = automático
   const [fichaCod, setFichaCod] = useState(null)
@@ -195,7 +209,13 @@ function AppShell({ onLogout }) {
         onLogout={onLogout}
         onBuscar={data.length ? () => setBuscando(true) : null}
         recargando={recargando}
+        hayNovedades={pendientesNov.length > 0}
+        onNovedades={() => setNovedades({ lista: NOVEDADES, todas: true })}
       />
+      {novedades && (
+        <Novedades lista={novedades.lista} todas={novedades.todas} onCerrar={cerrarNovedades}
+          onIr={(v) => { cerrarNovedades(); irA(v) }} />
+      )}
 
       <main style={{ maxWidth: 1320, margin: '0 auto', padding: isMobile ? '20px 14px 56px' : '32px 24px 72px', opacity: recargando ? 0.72 : 1, transition: 'opacity .2s' }}>
         <PageHeader
