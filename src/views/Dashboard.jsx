@@ -201,6 +201,9 @@ function Regla({ data, pctZona, onAbrir }) {
 function Casilleros({ data, siglas, onAbrir }) {
   const [hover, setHover] = useState(null)
   const animar = useAnimarTablero()
+  // En el celu, menos aire alrededor para que entren 5 placas por fila (en
+  // vez de 4): el tablero queda una fila más corto por grupo grande
+  const movil = useIsMobile()
   const grupos = ORDEN_ESTADOS
     .map(k => ({ k, ...ESTADOS_SEDE[k], items: data.filter(d => estadoSede(d) === k).sort((a, b) => b.pct - a.pct) }))
   const sumaron = data.filter(d => d.var > 0).length
@@ -208,7 +211,7 @@ function Casilleros({ data, siglas, onAbrir }) {
   let orden = 0
 
   return (
-    <div className="animate-fadeUp" style={{ ...panel({ padding: '20px 22px 16px' }), animationDelay: '60ms' }}>
+    <div className="animate-fadeUp" style={{ ...panel({ padding: movil ? '18px 14px 14px' : '20px 22px 16px' }), animationDelay: '60ms' }}>
       <div style={{ display: 'flex', gap: '22px 30px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {grupos.map(g => (
           <div key={g.k} style={{ flexGrow: Math.max(g.items.length, 4), flexBasis: 0, minWidth: `min(${Math.min(Math.max(g.items.length, 3), 8) * 68 - 6}px, 100%)` }}>
@@ -221,7 +224,7 @@ function Casilleros({ data, siglas, onAbrir }) {
                 <div style={{ fontSize: 12, color: C.inkSoft }}>{g.sub}</div>
               </div>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: movil ? 5 : 6 }}>
               {g.items.length === 0 && <div style={{ height: 50, fontSize: 12.5, color: C.inkSoft, display: 'flex', alignItems: 'center' }}>Ninguna</div>}
               {g.items.map(d => (
                 <Casillero key={d.cod_sede}
@@ -291,6 +294,15 @@ function TituloPanel({ titulo, sub, derecha }) {
   )
 }
 
+// Cantidad chica a la derecha del título de un panel
+function Cuenta({ n, de }) {
+  return (
+    <span style={{ fontFamily: F.mono, fontSize: 12, fontWeight: 600, color: C.navy, background: C.celesteSoft, borderRadius: 6, padding: '3px 8px', whiteSpace: 'nowrap' }}>
+      {n}{de ? ` de ${de}` : ''}
+    </span>
+  )
+}
+
 // Fila clicable de una lista de sedes (abre la ficha)
 function FilaLista({ onClick, children, primera }) {
   return (
@@ -300,31 +312,6 @@ function FilaLista({ onClick, children, primera }) {
       borderRadius: 6, cursor: 'pointer', fontFamily: F.body, boxSizing: 'border-box',
     }}>
       {children}
-    </button>
-  )
-}
-
-// ── Cumplimiento por sede ──────────────────────────────────────────────────
-// Filas en HTML para que el texto se lea nítido. Escala hasta 150% con marcas
-// en 50 y 100; lo que pasa de 150 se corta con un tope.
-function FilaSede({ d, onAbrir }) {
-  const color = estadoColor(d)
-  const ancho = Math.min(d.pct, REGLA_MAX) / REGLA_MAX * 100
-  return (
-    <button onClick={() => onAbrir(d)} className="fila-lista" aria-label={`${corto(d.sede)}: ${d.pct}%. Abrir ficha`} style={{
-      display: 'grid', gridTemplateColumns: 'minmax(110px, 1.1fr) 2fr 52px', alignItems: 'center', gap: 12, padding: '6px 6px', margin: '0 -6px',
-      width: 'calc(100% + 12px)', background: 'transparent', border: 'none', borderRadius: 6, cursor: 'pointer', fontFamily: F.body, textAlign: 'left',
-    }}>
-      <span style={{ fontSize: 13, fontWeight: 500, color: C.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{corto(d.sede)}</span>
-      <span style={{ position: 'relative', height: 10, background: C.ruleSoft, borderRadius: 5, display: 'block' }}>
-        <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.max(ancho, d.total > 0 ? 1.5 : 0)}%`, background: color, borderRadius: 5, transition: 'width .8s cubic-bezier(.16,1,.3,1)' }} />
-        {d.pct > REGLA_MAX && (
-          <span style={{ position: 'absolute', right: -1, top: -2, bottom: -2, width: 4, background: C.paperRaised, borderLeft: `2px solid ${color}` }} />
-        )}
-        <span style={{ position: 'absolute', left: `${50 / REGLA_MAX * 100}%`, top: -3, bottom: -3, width: 1, background: C.inkSoft, opacity: 0.35 }} />
-        <span style={{ position: 'absolute', left: `${100 / REGLA_MAX * 100}%`, top: -3, bottom: -3, width: 2, background: C.navy, opacity: 0.55 }} />
-      </span>
-      <span style={{ fontFamily: F.mono, fontSize: 12.5, fontWeight: 600, color: C.ink, textAlign: 'right' }}>{d.pct}%</span>
     </button>
   )
 }
@@ -356,8 +343,8 @@ export default function Dashboard({ data, stats, historial, campanas, campanaAct
     return [...data]
       .filter(d => d.var !== null && d.var > 0)
       .sort((a, b) => b.var - a.var)
-      .slice(0, 5)
-  }, [data])
+      .slice(0, isMobile ? 3 : 5)
+  }, [data, isMobile])
 
   // Proyección lineal: con el ritmo de ingreso desde el primer corte, ¿a qué
   // % se llegaría para la fecha de fin? Solo tiene sentido antes del fin.
@@ -394,9 +381,8 @@ export default function Dashboard({ data, stats, historial, campanas, campanaAct
   )
 
   const bajo50 = data.filter(d => d.pct < 50).length
+  const sumaron = data.filter(d => d.var > 0).length
   const cumplido = data.filter(d => d.pct >= 100).length
-  const ordenadas = [...data].sort((a, b) => b.pct - a.pct)
-  const mitad = Math.ceil(ordenadas.length / 2)
   const maxEvol = Math.max(100, ...evolucion.map(e => e.pct))
   const techoEvol = Math.ceil((maxEvol + 5) / 25) * 25
 
@@ -440,78 +426,63 @@ export default function Dashboard({ data, stats, historial, campanas, campanaAct
 
       <Casilleros data={data} siglas={siglas} onAbrir={onAbrirSede} />
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 2fr) minmax(0, 1fr)', gap: 18, alignItems: 'start' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
-        <Panel delay={100} style={{ padding: '22px 24px', display: 'flex', flexDirection: 'column' }}>
-          <TituloPanel titulo="Evolución" sub="Cumplimiento de la zona en cada corte"
-            derecha={evolucion.length > 0 && <span style={{ fontFamily: F.mono, fontSize: 12, color: C.inkSoft, whiteSpace: 'nowrap' }}>{evolucion.length} cortes</span>} />
-          {evolucion.length >= 2 ? (
-            <div style={{ height: 270 }}>
-              <Suspense fallback={<div style={{ height: '100%', borderRadius: 8, background: C.ruleSoft, opacity: 0.5 }} />}>
-                <GraficoEvolucion evolucion={evolucion} techoEvol={techoEvol} />
-              </Suspense>
-            </div>
-          ) : (
-            <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.inkSoft, fontSize: 13.5 }}>
-              Con dos cortes cargados aparece la evolución.
-            </div>
-          )}
-        </Panel>
-        <Panel delay={140} style={{ padding: '22px 22px 12px' }}>
-            <TituloPanel titulo="Subieron en este corte" sub="Más inscriptos que en el corte anterior" />
-            {topCrecimiento.length === 0 ? (
-              <div style={{ fontSize: 13.5, color: C.inkSoft, padding: '2px 0 12px' }}>Ninguna sede sumó inscriptos en este corte.</div>
-            ) : topCrecimiento.map((d, i) => (
-              <FilaLista key={d.cod_sede} primera={i === 0} onClick={() => onAbrirSede(d)}>
-                <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: C.ink }}>{corto(d.sede)}</span>
-                <span style={{ fontFamily: F.mono, fontSize: 13, fontWeight: 700, color: C.ok }}>+{d.var}</span>
-              </FilaLista>
-            ))}
-        </Panel>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
-          <Panel id="para-llamar" delay={120} style={{ padding: '22px 22px 12px', scrollMarginTop: 90 }}>
-            <TituloPanel titulo="Para llamar" sub="Dos cortes seguidos sin sumar y todavía bajo el objetivo" />
-            {paraLlamar.length === 0 ? (
-              <div style={{ fontSize: 13.5, color: C.inkSoft, padding: '2px 0 12px' }}>Ninguna sede está estancada.</div>
-            ) : paraLlamar.map((s, i) => {
-              const nota = notasPorSede[String(s.cod_sede)]
-              return (
-                <FilaLista key={s.cod_sede} primera={i === 0} onClick={() => onAbrirSede(s)}>
-                  <span style={{ width: 9, height: 9, borderRadius: '50%', background: estadoColor(s), flexShrink: 0, alignSelf: 'flex-start', marginTop: 5 }} />
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span style={{ fontSize: 14, fontWeight: 700, color: C.ink }}>{corto(s.sede)}</span>
-                      <span style={{ fontFamily: F.mono, fontSize: 12.5, color: C.inkSoft }}>{s.pct}%</span>
-                    </span>
-                    <span title={nota ? `${hace(nota.fecha)}: ${nota.nota}` : undefined} style={{ display: 'block', fontSize: 12.5, color: nota ? C.inkSoft : C.navy, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {nota ? `${hace(nota.fecha)}: ${nota.nota}` : 'Sin seguimiento todavía · anotar llamado'}
-                    </span>
+      {/* Qué cambió esta semana: a quién llamar y quién sumó */}
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: 18, alignItems: 'start' }}>
+        <Panel id="para-llamar" delay={100} style={{ padding: '22px 22px 12px', scrollMarginTop: 90 }}>
+          <TituloPanel titulo="Para llamar" sub="Dos cortes seguidos sin sumar y todavía bajo el objetivo"
+            derecha={paraLlamar.length > 0 && <Cuenta n={paraLlamar.length} />} />
+          {paraLlamar.length === 0 ? (
+            <div style={{ fontSize: 13.5, color: C.inkSoft, padding: '2px 0 12px' }}>Ninguna sede está estancada.</div>
+          ) : paraLlamar.map((s, i) => {
+            const nota = notasPorSede[String(s.cod_sede)]
+            return (
+              <FilaLista key={s.cod_sede} primera={i === 0} onClick={() => onAbrirSede(s)}>
+                <span style={{ width: 9, height: 9, borderRadius: '50%', background: estadoColor(s), flexShrink: 0, alignSelf: 'flex-start', marginTop: 5 }} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: C.ink }}>{corto(s.sede)}</span>
+                    <span style={{ fontFamily: F.mono, fontSize: 12.5, color: C.inkSoft }}>{s.pct}%</span>
                   </span>
-                </FilaLista>
-              )
-            })}
-          </Panel>
+                  <span title={nota ? `${hace(nota.fecha)}: ${nota.nota}` : undefined} style={{ display: 'block', fontSize: 12.5, color: nota ? C.inkSoft : C.navy, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {nota ? `${hace(nota.fecha)}: ${nota.nota}` : 'Sin seguimiento todavía · anotar llamado'}
+                  </span>
+                </span>
+              </FilaLista>
+            )
+          })}
+        </Panel>
 
-        </div>
+        <Panel delay={130} style={{ padding: '22px 22px 12px' }}>
+          <TituloPanel titulo="Subieron en este corte" sub="Las que más sumaron desde el corte anterior"
+            derecha={sumaron > 0 && <Cuenta n={sumaron} de={data.length} />} />
+          {topCrecimiento.length === 0 ? (
+            <div style={{ fontSize: 13.5, color: C.inkSoft, padding: '2px 0 12px' }}>Ninguna sede sumó inscriptos en este corte.</div>
+          ) : topCrecimiento.map((d, i) => (
+            <FilaLista key={d.cod_sede} primera={i === 0} onClick={() => onAbrirSede(d)}>
+              <span style={{ width: 9, height: 9, borderRadius: '50%', background: estadoColor(d), flexShrink: 0 }} />
+              <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: C.ink }}>{corto(d.sede)}</span>
+              <span style={{ fontFamily: F.mono, fontSize: 12.5, color: C.inkSoft }}>{d.pct}%</span>
+              <span style={{ fontFamily: F.mono, fontSize: 13, fontWeight: 700, color: C.ok, minWidth: 34, textAlign: 'right' }}>+{d.var}</span>
+            </FilaLista>
+          ))}
+        </Panel>
       </div>
 
-      <Panel delay={150} style={{ padding: '22px 24px 16px' }}>
-        <TituloPanel titulo="Cumplimiento por sede" sub="De mayor a menor, con marcas en el 50% y en el 100% del objetivo. Tocá una sede para ver su ficha."
-          derecha={
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              {ORDEN_ESTADOS.map(k => [ESTADOS_SEDE[k].color, ESTADOS_SEDE[k].label]).map(([c, l]) => (
-                <span key={l} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.inkSoft, whiteSpace: 'nowrap' }}>
-                  <span style={{ width: 10, height: 10, borderRadius: 3, background: c }} />{l}
-                </span>
-              ))}
-            </div>
-          } />
-        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: 40 }}>
-          <div>{ordenadas.slice(0, mitad).map(d => <FilaSede key={d.cod_sede} d={d} onAbrir={onAbrirSede} />)}</div>
-          <div>{ordenadas.slice(mitad).map(d => <FilaSede key={d.cod_sede} d={d} onAbrir={onAbrirSede} />)}</div>
-        </div>
+      {/* Evolución: cierra el informe, de ancho completo y más baja */}
+      <Panel delay={160} style={{ padding: isMobile ? '20px 16px 14px' : '22px 24px 16px' }}>
+        <TituloPanel titulo="Evolución" sub="Cumplimiento de la zona en cada corte"
+          derecha={evolucion.length > 0 && <span style={{ fontFamily: F.mono, fontSize: 12, color: C.inkSoft, whiteSpace: 'nowrap' }}>{evolucion.length} cortes</span>} />
+        {evolucion.length >= 2 ? (
+          <div style={{ height: isMobile ? 200 : 240 }}>
+            <Suspense fallback={<div style={{ height: '100%', borderRadius: 8, background: C.ruleSoft, opacity: 0.5 }} />}>
+              <GraficoEvolucion evolucion={evolucion} techoEvol={techoEvol} compacto={isMobile} />
+            </Suspense>
+          </div>
+        ) : (
+          <div style={{ height: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.inkSoft, fontSize: 13.5 }}>
+            Con dos cortes cargados aparece la evolución.
+          </div>
+        )}
       </Panel>
 
     </div>

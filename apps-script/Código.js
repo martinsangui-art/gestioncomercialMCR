@@ -141,6 +141,7 @@ function leer_(action, p) {
   if (action === 'backup')        return okData(getBackup());
   if (action === 'notas_sede')    return okData(getNotasSede(p.cod_sede));
   if (action === 'bitacora')      return okData(getBitacora(p.desde, p.hasta));
+  if (action === 'informe_estado') return okData(getInformeEstado(p.campana, p.lunes));
   return null;
 }
 
@@ -242,6 +243,8 @@ function doPost(e) {
     if (action === 'redactar_informe') return ok(redactarInforme(body));
     if (action === 'interpretar_notas') return ok(interpretarNotas(body));
     if (action === 'agregar_bitacora') return ok(agregarBitacora(body));
+    if (action === 'cerrar_informe') return ok(cerrarInforme(body));
+    if (action === 'reabrir_informe') return ok(reabrirInforme(body));
     // Envío por POST (el front nuevo): el HTML del mail ya no viaja en la URL.
     // Las mismas acciones siguen por GET para el front viejo.
     if (action === 'enviar_email') {
@@ -1822,4 +1825,99 @@ function probarFiltroMake() {
   mandar('PRUEBA 1 (clave falsa) — este mail NO debería llegar', 'clave-falsa');
   Utilities.sleep(3000);
   mandar('PRUEBA 2 (clave correcta) — este mail SÍ debería llegar', claveMake_());
+}
+
+
+// ════════════════════════════════════════════════════════════════════════
+// INFORME SEMANAL CERRADO (dic 2026)
+// ════════════════════════════════════════════════════════════════════════
+// Cuando Cele cierra el informe de una semana se guarda acá una "foto" del
+// contenido final (anotaciones + redacción + fecha del corte), así el
+// informe cerrado es el mismo en la compu y en el celular, y no cambia
+// aunque después se editen las notas de la planilla.
+// Una fila por campaña + lunes de la semana. El contenido es JSON; como una
+// celda admite 50.000 caracteres, se reparte en varias columnas (parte_1…).
+var HOJA_INFORMES = 'informes_cerrados';
+var PARTE_INFORME = 45000;
+var MAX_PARTES_INFORME = 8;
+
+function getHojaInformes_() {
+  var h = SS.getSheetByName(HOJA_INFORMES);
+  if (!h) {
+    h = SS.insertSheet(HOJA_INFORMES);
+    var hdr = ['campana', 'lunes', 'cerrado', 'actualizado'];
+    for (var i = 1; i <= MAX_PARTES_INFORME; i++) hdr.push('parte_' + i);
+    h.getRange(1, 1, 1, hdr.length).setValues([hdr]);
+    h.getRange(1, 1, 1, hdr.length).setBackground('#1B2A6B').setFontColor('#ffffff').setFontWeight('bold');
+    h.setFrozenRows(1);
+    SpreadsheetApp.flush();
+  }
+  return h;
+}
+
+function filaInforme_(h, campana, lunes) {
+  var n = h.getLastRow();
+  if (n < 2) return -1;
+  var vals = h.getRange(2, 1, n - 1, 2).getDisplayValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (vals[i][0] === String(campana) && vals[i][1] === String(lunes)) return i + 2;
+  }
+  return -1;
+}
+
+function validarSemanaInforme_(campana, lunes) {
+  if (!campana) throw new Error('Falta la campaña');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(lunes || ''))) throw new Error('Semana inválida');
+}
+
+function getInformeEstado(campana, lunes) {
+  validarSemanaInforme_(campana, lunes);
+  var h = getHojaInformes_();
+  var f = filaInforme_(h, campana, lunes);
+  if (f === -1) return { cerrado: null };
+  var fila = h.getRange(f, 1, 1, 4 + MAX_PARTES_INFORME).getDisplayValues()[0];
+  if (!fila[2]) return { cerrado: null };
+  var json = fila.slice(4).join('');
+  var contenido = null;
+  try { contenido = json ? JSON.parse(json) : null; } catch (e) { contenido = null; }
+  return { cerrado: fila[2], contenido: contenido };
+}
+
+function cerrarInforme(body) {
+  validarSemanaInforme_(body.campana, body.lunes);
+  var json = typeof body.contenido === 'string' ? body.contenido : JSON.stringify(body.contenido || null);
+  // Se guarda texto plano: sin fórmulas ni nada que Sheets interprete
+  var partes = [];
+  for (var i = 0; i < json.length; i += PARTE_INFORME) partes.push(json.slice(i, i + PARTE_INFORME));
+  if (partes.length > MAX_PARTES_INFORME) throw new Error('El informe es demasiado grande para guardarlo');
+  while (partes.length < MAX_PARTES_INFORME) partes.push('');
+  var cerrado = new Date().toISOString();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var h = getHojaInformes_();
+    var f = filaInforme_(h, body.campana, body.lunes);
+    if (f === -1) f = h.getLastRow() + 1;
+    var rango = h.getRange(f, 1, 1, 4 + MAX_PARTES_INFORME);
+    rango.setNumberFormat('@'); // todo como texto
+    rango.setValues([[String(body.campana), String(body.lunes), cerrado, cerrado].concat(partes)]);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  return { cerrado: cerrado };
+}
+
+function reabrirInforme(body) {
+  validarSemanaInforme_(body.campana, body.lunes);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var h = getHojaInformes_();
+    var f = filaInforme_(h, body.campana, body.lunes);
+    if (f !== -1) {
+      // Se deja la fila (queda el último contenido como respaldo) pero sin cierre
+      h.getRange(f, 3, 1, 2).setValues([['', new Date().toISOString()]]);
+      SpreadsheetApp.flush();
+    }
+  } finally { lock.releaseLock(); }
+  return { cerrado: null };
 }

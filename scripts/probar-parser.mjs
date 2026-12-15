@@ -6,6 +6,7 @@
 import XLSX from 'xlsx'
 import { parseCorte } from '../src/lib/parserCorte.js'
 import { verificarCorte } from '../src/lib/verificarCorte.js'
+import { detectarAnomalias } from '../src/lib/anomalias.js'
 
 const RED = { 22: 'PILAR', 33: 'DELEGACIÓN SAN MIGUEL', 42: 'DELEGACIÓN BAHIA BLANCA', 87: 'JUNIN', 151: 'TRENQUE LAUQUEN' }
 const codigosRed = Object.keys(RED)
@@ -100,6 +101,20 @@ const totalDe = (r, cod) => r.sedes.find(s => s.cod === String(cod))?.total
   check('cod "022" matchea con 22', totalDe(r, 22) === 1234, totalDe(r, 22))
   check('vacío y guion valen 0', totalDe(r, 42) === 0 && totalDe(r, 87) === 0)
   check('"s/d" se informa como fila inválida', r.meta.filasInvalidas.length === 1 && r.meta.filasInvalidas[0].cod === '151')
+  check('celda vacía se informa con su fila (el guion no)', JSON.stringify(r.meta.celdasVacias) === JSON.stringify([{ cod: '42', sede: 'BAHIA', fila: 4 }]), JSON.stringify(r.meta.celdasVacias))
+}
+
+// 7b. Sin fecha en los títulos y dos columnas "Total …": se toma la primera
+//     pero se informa cuál y cuáles otras había (semáforo rojo)
+{
+  const filas = Object.entries(RED).map(([c, n], i) => [c, n, 100 + i, 200 + i])
+  const r = parseCorte(libro([['Hoja1', [['Cod Sede', 'Sede', 'Total 2025', 'Total 2026'], ...filas]]]), XLSX, { codigosRed })
+  check('dos columnas de total sin fecha → columnasTotal con la elegida y la otra',
+    r.meta.columnasTotal?.elegida.letra === 'C' && r.meta.columnasTotal.elegida.titulo === 'Total 2025' && r.meta.columnasTotal.otras.map(o => o.letra + ':' + o.titulo).join() === 'D:Total 2026', JSON.stringify(r.meta.columnasTotal))
+  const r1 = parseCorte(libro([['Hoja1', [['Cod Sede', 'Sede', 'Objetivo', 'Total inscriptos'], ...filas]]]), XLSX, { codigosRed })
+  check('una sola columna de total sin fecha → sin columnasTotal', r1.meta.columnasTotal === null && r1.meta.letraColumna === 'D', JSON.stringify(r1.meta.columnasTotal))
+  const r2 = parseCorte(libro([['Hoja1', [['Cod Sede', 'Sede', 'Total 1er Ingreso', fecha], ...filas]]]), XLSX, { codigosRed })
+  check('con fecha en el título → sin columnasTotal (gana la fecha)', r2.meta.columnasTotal === null && r2.meta.letraColumna === 'D')
 }
 
 // 8. Archivo que no tiene nada de la red → error claro
@@ -258,6 +273,11 @@ const totalDe = (r, cod) => r.sedes.find(s => s.cod === String(cod))?.total
   check('formato real: solo las sedes de la red', r.sedes.length === 5 && r.meta.esNacional, r.sedes.length)
   check('formato real: doble lectura OK', v.ok, JSON.stringify(v.problemas))
   check('formato real: Excel TOTALES = suma de todas las filas', v.controlTotales.estado === 'ok' && v.controlTotales.excel === sumaD, JSON.stringify(v.controlTotales))
+  check('formato real: sin celdas vacías ni columnas de total para confirmar', r.meta.celdasVacias.length === 0 && r.meta.columnasTotal === null, JSON.stringify([r.meta.celdasVacias, r.meta.columnasTotal]))
+  check('formato real: el semáforo no avisa nada en una semana normal', (() => {
+    const hist = r.sedes.map(s => ({ fecha: '2026-12-04', cod_sede: s.cod, total: Math.max(0, s.total - 1) }))
+    return detectarAnomalias({ nuevas: r.sedes, historial: hist, fecha: r.meta.fechaCorte, control: v.controlTotales, columnasTotal: r.meta.columnasTotal, vacias: r.meta.celdasVacias }).length === 0
+  })())
   check('formato real: fila de origen de cada sede', v.filasPorSede['87'] && v.filasPorSede['87'].length === 1 && v.filasPorSede['87'][0] > 2, JSON.stringify(v.filasPorSede))
   const r2 = parseCorte(armar(sumaD + 7), XLSX, { codigosRed })
   const v2 = verificarCorte(armar(sumaD + 7), XLSX, r2, codigosRed)

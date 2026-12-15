@@ -2,6 +2,10 @@ import { C, F, rotulo } from '../lib/theme'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { hoyIso, diasEntre, fmtCorto } from '../lib/formato'
 import { sinObjetivo } from '../lib/envio'
+import { useCierreCampana } from './CampanaAcciones'
+
+// Con cuántos días de anticipación se avisa que la campaña está por terminar
+const DIAS_AVISO_FIN = 7
 
 // La rutina de cada semana dibujada como una línea de subte: tres estaciones
 // en orden (cargar el corte → mandar los mails → llamar a las que no avanzan).
@@ -9,6 +13,7 @@ import { sinObjetivo } from '../lib/envio'
 // que toca hacer ahora.
 export default function LineaSemana({ data, copied, paraLlamar, ultimaOp, vencida, onCargarExcel, onIrEnvio, onIrLlamar, onDeshacer, onVerComprobante, hayComprobante }) {
   const isMobile = useIsMobile()
+  const cierre = useCierreCampana()
   const fecha = data[0]?.fecha ? String(data[0].fecha).slice(0, 10) : null
   const edad = fecha ? diasEntre(fecha, hoyIso()) : null
   // Las sedes sin email o sin objetivo no se mandan: no bloquean el paso de los mails
@@ -117,6 +122,8 @@ export default function LineaSemana({ data, copied, paraLlamar, ultimaOp, vencid
                   }} />
                 )}
                 <span aria-hidden="true" className={e.estado === 'actual' ? 'estacion-actual' : undefined} style={{
+                  // El anillo respira tres veces al entrar y queda quieto
+                  animationIterationCount: 3,
                   position: 'absolute', left: 0, top: 0, width: 26, height: 26, borderRadius: '50%',
                   background: e.estado === 'hecho' ? C.navy : '#fff', border: `5px solid ${color}`,
                   display: 'grid', placeItems: 'center', zIndex: 1,
@@ -145,6 +152,52 @@ export default function LineaSemana({ data, copied, paraLlamar, ultimaOp, vencid
           )
         })}
       </ol>
+
+      {/* El cierre de campaña: un aviso sobrio, solo cuando la campaña venció
+          o está por vencer. El botón abre el mismo cierre con confirmación de
+          siempre (resumen → campaña nueva → confirmar). */}
+      {cierre && (cierre.vencida || (cierre.diasAlFin !== null && cierre.diasAlFin <= DIAS_AVISO_FIN)) && (
+        <AvisoCierre cierre={cierre} isMobile={isMobile} />
+      )}
     </section>
+  )
+}
+
+function AvisoCierre({ cierre, isMobile }) {
+  const { vencida, fin, diasAlFin } = cierre
+  const titulo = vencida
+    ? `La campaña terminó el ${fmtCorto(fin)}`
+    : diasAlFin === 0 ? 'La campaña termina hoy'
+    : `La campaña termina el ${fmtCorto(fin)} (${diasAlFin === 1 ? 'mañana' : `en ${diasAlFin} días`})`
+  const texto = vencida
+    ? 'Cuando esté cargado el último Excel, cerrala para arrancar la siguiente.'
+    : 'Antes de cerrarla, cargá el último Excel de la campaña.'
+  return (
+    <div role="note" style={{
+      display: 'flex', alignItems: isMobile ? 'stretch' : 'center', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? 12 : 16,
+      marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.ruleSoft}`,
+    }}>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flex: 1, minWidth: 0 }}>
+        <span aria-hidden="true" style={{
+          width: 30, height: 30, borderRadius: 8, flexShrink: 0, display: 'grid', placeItems: 'center',
+          background: vencida ? C.crimsonSoft : C.ruleSoft, color: vencida ? C.crimson : C.navy,
+        }}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" />
+          </svg>
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 800, color: C.ink, fontStretch: '105%' }}>{titulo}</div>
+          <div style={{ fontSize: 13, color: C.inkSoft, marginTop: 2 }}>{texto}</div>
+        </div>
+      </div>
+      <button onClick={cierre.abrir} className="btn-press" style={{
+        height: 44, padding: '0 16px', borderRadius: 10, cursor: 'pointer', fontFamily: F.body, flexShrink: 0,
+        background: C.paperRaised, color: vencida ? C.crimson : C.navy, border: `1.5px solid ${vencida ? C.crimson : C.rule}`,
+        fontSize: 13.5, fontWeight: 700,
+      }}>
+        Revisar y cerrar la campaña
+      </button>
+    </div>
   )
 }

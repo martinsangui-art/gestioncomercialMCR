@@ -95,6 +95,7 @@ async function post(body, timeoutMs = TIMEOUT_POST_MS) {
   if (DEMO && body.action === 'redactar_informe') return import('../dev/demoData').then(m => m.demoRedactar(body))
   if (DEMO && body.action === 'interpretar_notas') return import('../dev/demoData').then(m => m.demoInterpretar(body))
   if (DEMO && body.action === 'agregar_bitacora') return Promise.resolve({ agregadas: body.filas.length })
+  if (DEMO && (body.action === 'cerrar_informe' || body.action === 'reabrir_informe')) return import('../dev/demoData').then(m => m.demoInforme(body))
   if (DEMO && body.action === 'agregar_semana') return import('../dev/demoData').then(m => m.demoAgregarSemana(body))
   if (DEMO) throw new Error('Modo demo: no se guardan cambios')
   const segs = Math.round(timeoutMs / 1000)
@@ -899,6 +900,16 @@ export function guardarConfig(claves) {
 // y redacción con Claude (la llamada larga va por POST: puede tardar).
 export function obtenerBitacora(desde, hasta) {
   return jsonp('bitacora', { desde, hasta })
+}
+// Informe semanal cerrado: estado y foto del contenido en la planilla
+export function obtenerEstadoInforme(campana, lunes) {
+  return jsonp('informe_estado', { campana, lunes })
+}
+export function cerrarInformeNube(campana, lunes, contenido) {
+  return post({ action: 'cerrar_informe', campana, lunes, contenido })
+}
+export function reabrirInformeNube(campana, lunes) {
+  return post({ action: 'reabrir_informe', campana, lunes })
 }
 export function redactarInforme(items) {
   return post({ action: 'redactar_informe', items })

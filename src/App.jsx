@@ -90,11 +90,11 @@ const VIEW_META = {
   historial: { title: 'Historial' },
   envio:     { title: 'Envío semanal' },
   informe:   { title: 'Informe semanal' },
-  bitacora:  { title: 'Bitácora de la semana' },
 }
 
 // Aviso breve abajo a la derecha (se va solo)
 function Aviso({ aviso, onClose }) {
+  const isMobile = useIsMobile()
   useEffect(() => {
     if (!aviso) return
     const t = setTimeout(onClose, aviso.ms || 6000)
@@ -104,7 +104,7 @@ function Aviso({ aviso, onClose }) {
   const tonos = { ok: C.ok, error: C.crimson, info: C.navy }
   return (
     <div role="status" aria-live="polite" className="animate-fadeUp" style={{
-      position: 'fixed', right: 20, bottom: 20, zIndex: 9800, maxWidth: 380,
+      position: 'fixed', right: isMobile ? 12 : 20, left: isMobile ? 12 : 'auto', bottom: isMobile ? 'calc(var(--barra-nav-alto, 64px) + env(safe-area-inset-bottom, 0px) + 12px)' : 20, zIndex: 9800, maxWidth: isMobile ? 'none' : 380,
       background: C.ink, color: '#fff', borderRadius: 12, padding: '14px 16px 14px 18px',
       borderLeft: `5px solid ${tonos[aviso.tono || 'ok']}`, boxShadow: '0 18px 40px -12px rgba(14,23,51,.55)',
       display: 'flex', alignItems: 'flex-start', gap: 12, fontFamily: F.body, fontSize: 14, lineHeight: 1.45,
@@ -116,7 +116,10 @@ function Aviso({ aviso, onClose }) {
 }
 
 function AppShell({ onLogout }) {
-  const [view, setView] = useState('dashboard')
+  // 'bitacora' era una pestaña aparte: hoy es parte del Informe semanal.
+  // Cualquier acceso viejo (novedades, estado guardado) cae en 'informe'.
+  const [viewCrudo, setView] = useState('dashboard')
+  const view = viewCrudo === 'bitacora' ? 'informe' : viewCrudo
   // Novedades: al entrar, si hay algo que este dispositivo no vio, sale el cartel
   const [pendientesNov, setPendientesNov] = useState(() => novedadesPendientes(hoyIso()))
   const [novedades, setNovedades] = useState(null) // null | { lista, todas }
@@ -225,14 +228,15 @@ function AppShell({ onLogout }) {
           onIr={(v) => { cerrarNovedades(); irA(v) }} />
       )}
 
-      <main style={{ maxWidth: 1320, margin: '0 auto', padding: isMobile ? '20px 14px 56px' : '32px 24px 72px', opacity: recargando ? 0.72 : 1, transition: 'opacity .2s' }}>
+      <main style={{ maxWidth: 1320, margin: '0 auto', padding: isMobile ? '20px 14px calc(56px + var(--barra-nav-alto, 64px) + env(safe-area-inset-bottom, 0px))' : '32px 24px 72px', opacity: recargando ? 0.72 : 1, transition: 'opacity .2s' }}>
         <PageHeader
           title={meta.title}
-          campana={camp?.nombre} fecha={view === 'informe' || view === 'bitacora' ? null : fecha}
+          campana={camp?.nombre} fecha={view === 'informe' ? null : fecha}
           sedes={(view === 'dashboard' || view === 'sedes') && data.length ? data.length : undefined}
-          aviso={view === 'dashboard' && vencida ? `La campaña terminó el ${fmtFecha(fin)}: cuando esté todo cargado, cerrala para arrancar la siguiente.` : null}
+          aviso={null /* el cierre de campaña se avisa en la línea de la semana */}
         >
-          {data.length > 0 && (
+          {/* En Informe semanal el PDF propio está en el paso 3: este menú confundiría */}
+          {data.length > 0 && view !== 'informe' && (
             <InformesPDF
               data={data} historial={historial}
               campanas={campanas} campanaActiva={campanaActiva}
@@ -281,6 +285,7 @@ function AppShell({ onLogout }) {
                 campanaActiva={campanaActiva}
                 sedesConocidas={sedes}
                 abierto={uploaderAbierto} onAbierto={setUploaderAbierto}
+                onGuardarManual={guardarSemana}
               />
             </div>
           )}
@@ -308,15 +313,15 @@ function AppShell({ onLogout }) {
           {view === 'historial' && (
             <Historial historial={historial} data={data} campanas={campanas} campanaActiva={campanaActiva} onSeleccionChange={setSedesComparacion} />
           )}
-          {(view === 'informe' || view === 'bitacora') && (
-            <Informe key={view} irABitacora={view === 'bitacora'} data={data} historial={historial} campanas={campanas} campanaActiva={campanaActiva} sedes={sedes} />
+          {view === 'informe' && (
+            <Informe key={view} irABitacora={false} data={data} historial={historial} campanas={campanas} campanaActiva={campanaActiva} sedes={sedes} />
           )}
           {view === 'envio' && (
             <Envio
               data={data} copied={copied} dirEnviadas={dirEnviadas}
               envio={envio} lanzarTanda={lanzarTanda} enviarSede={enviarSede} addLogEnvio={addLogEnvio}
               campanas={campanas} campanaActiva={campanaActiva}
-              guardarSemana={guardarSemana} siglas={siglas}
+              siglas={siglas}
               porFuera={porFuera} marcarPorFuera={marcarPorFuera} desmarcarPorFuera={desmarcarPorFuera}
             />
           )}

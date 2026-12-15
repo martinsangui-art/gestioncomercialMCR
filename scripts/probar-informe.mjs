@@ -8,6 +8,7 @@ import {
   porcentaje, controlarRedaccion, huellaItem, normHora,
   notasDeSedeComoItems, esGeneral,
 } from '../src/lib/informe.js'
+import { estadoDePasos, pasoInicial, normalizarEstado } from '../src/lib/informePasos.js'
 
 let fallas = 0
 const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallas++; console.log('✗', msg) } }
@@ -143,6 +144,24 @@ igual(controlarRedaccion({ tipo: 'observacion', resultado: 'confeccion de banner
   const inf = armarInforme({ semana: semanaDe('2026-12-02'), campanaNombre: 'X', tabla: { filas: [], totales: {} }, fechaCorte: '2026-11-27', items: its, redaccion: {}, sedes: [] })
   igual(inf.observaciones.map(o => o.id), ['b', 'a', 'd', 'c'], 'observación general: primero las generales, después por sede y de la semana')
   igual(encabezadoObservacion(inf.observaciones[0]), 'Generales:', 'observación general: encabezado en el informe')
+}
+
+// Informe en 3 pasos: estado de cada paso y paso inicial
+{
+  const est = (o) => estadoDePasos(o).map(p => p.estado).join(',')
+  igual(est({ paso: 1 }), 'actual,pendiente,pendiente', 'pasos: semana nueva arranca en Anotaciones')
+  igual(est({ paso: 2, cantidad: 3, origenes: { a: 'notas' } }), 'hecho,actual,pendiente', 'pasos: con anotaciones, el 1 queda hecho')
+  igual(est({ paso: 3, cantidad: 3, origenes: { a: 'claude', b: 'editado' } }), 'hecho,hecho,actual', 'pasos: redactado sin marcas = hecho')
+  const conMarcas = estadoDePasos({ paso: 3, cantidad: 2, origenes: { a: 'revisar', b: 'claude' } })
+  ok(conMarcas[1].estado === 'pendiente' && conMarcas[1].alerta && conMarcas[1].detalle === '1 marcada para revisar', 'pasos: marcada para revisar deja el 2 pendiente y en alerta')
+  igual(est({ paso: 1, cantidad: 2, origenes: { a: 'notas' }, descargado: { tipo: 'word', fecha: '2026-12-18T10:00:00Z' } }), 'actual,hecho,hecho', 'pasos: bajar el Word sin Gemini cuenta como terminado')
+  igual(estadoDePasos({ paso: 1, cerrado: '2026-12-18T10:00:00Z' })[2].detalle, 'Cerrado el 18/12', 'pasos: cerrado muestra la fecha')
+  ok(estadoDePasos({ paso: 1, sinCorte: true })[2].alerta, 'pasos: sin corte, el 3 avisa')
+  igual(pasoInicial({ paso: 2 }, false), 2, 'paso inicial: recuerda donde quedó')
+  igual(pasoInicial({ paso: 3 }, true), 1, 'paso inicial: la pestaña Bitácora abre en Anotaciones')
+  igual(pasoInicial({ paso: 1, cerrado: '2026-12-18' }, false), 3, 'paso inicial: cerrado abre en Revisar')
+  igual(pasoInicial(null, false), 1, 'paso inicial: sin nada guardado, Anotaciones')
+  igual(normalizarEstado({ paso: 9, descargado: { tipo: 'x' } }), { paso: null, descargado: null, cerrado: null }, 'estado guardado: descarta valores raros')
 }
 
 if (fallas) { console.log(`\n${fallas} prueba(s) fallaron`); process.exit(1) }

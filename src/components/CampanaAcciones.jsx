@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { obtenerObjetivos, cerrarCampana, obtenerUltimoDeshacer, deshacerUltimo, restaurarBackup, simularRestauracion } from '../hooks/useSheets'
 import { C, F, cifra } from '../lib/theme'
 import { descargarBackupExcel, descargarResultadosExcel, leerBackupExcel } from '../lib/excel'
@@ -9,14 +9,14 @@ import { generarInformeCierre } from './InformesPDF'
 const labelStyle = { fontSize: 11, fontWeight: 600, color: C.inkSoft, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8, fontFamily: F.body }
 const inputStyle = { width: '100%', padding: '7px 9px', border: `1px solid ${C.rule}`, borderRadius: 8, fontSize: 13, fontFamily: F.body, background: '#fff' }
 
-function Boton({ children, onClick, disabled, tone = 'ink' }) {
+function Boton({ children, onClick, disabled, tone = 'ink', btnRef, ...aria }) {
   const tones = {
     ink:     { background: C.navy, color: '#fff', border: 'none' },
     crimson: { background: C.crimson, color: '#fff', border: 'none' },
     ghost:   { background: '#fff', color: C.navy, border: `1px solid ${C.rule}` },
   }
   return (
-    <button onClick={onClick} disabled={disabled} className="btn-press" style={{
+    <button ref={btnRef} onClick={onClick} disabled={disabled} {...aria} className="btn-press" style={{
       height: 38, padding: '0 16px', borderRadius: 8, fontSize: 13.5, fontWeight: 700, fontFamily: F.body,
       cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1, ...tones[tone],
     }}>
@@ -321,12 +321,31 @@ function BotonBackup({ tone = 'ghost' }) {
   )
 }
 
-// Backup y restauración juntos en un menú: se usan poco, no merecen dos
-// botones permanentes al lado de "Cerrar campaña".
-function MenuRespaldo({ onRestaurar, onAviso }) {
+// Las acciones de campaña que se usan poco (backup, restaurar y cerrar) van
+// juntas en un menú sobrio. El cierre no es un botón permanente: es la acción
+// más irreversible y no tiene que competir con la de todos los días. Cuando
+// la campaña vence o está por vencer, el aviso aparece en la línea de la semana.
+function MenuRespaldo({ onRestaurar, onAviso, onCerrar }) {
   const [abierto, setAbierto] = useState(false)
   const [bajando, setBajando] = useState(false)
   const ref = useRef(null)
+  const botonRef = useRef(null)
+  // Teclado: Escape cierra y devuelve el foco al botón; flechas se mueven entre ítems
+  const alTeclado = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAbierto(false); botonRef.current?.focus(); return }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+    const items = [...ref.current.querySelectorAll('[role="menuitem"]')]
+    if (!items.length) return
+    e.preventDefault()
+    const i = items.indexOf(document.activeElement)
+    const sig = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
+      : e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1)
+    items[sig].focus()
+  }
+  // Al abrir, el foco pasa al primer ítem
+  useEffect(() => {
+    if (abierto) ref.current?.querySelector('[role="menuitem"]')?.focus()
+  }, [abierto])
   useEffect(() => {
     if (!abierto) return
     const cerrar = (e) => { if (ref.current && !ref.current.contains(e.target)) setAbierto(false) }
@@ -340,25 +359,26 @@ function MenuRespaldo({ onRestaurar, onAviso }) {
   }
   const item = { display: 'block', width: '100%', textAlign: 'left', padding: '10px 12px', borderRadius: 7, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: F.body }
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      <Boton tone="ghost" onClick={() => setAbierto(a => !a)} disabled={bajando}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }} aria-haspopup="menu" aria-expanded={abierto}>
-          {bajando ? 'Generando backup…' : 'Respaldo'}
+    <div ref={ref} onKeyDown={abierto ? alTeclado : undefined} style={{ position: 'relative' }}>
+      <Boton btnRef={botonRef} tone="ghost" onClick={() => setAbierto(a => !a)} disabled={bajando} aria-haspopup="menu" aria-expanded={abierto}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          {bajando ? 'Generando backup…' : onCerrar ? 'Campaña' : 'Respaldo'}
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style={{ transform: abierto ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>
             <path d="M1.5 3.5 L5 7 L8.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </span>
       </Boton>
       {abierto && (
-        <div className="animate-fadeIn" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: 280, zIndex: 40, background: '#fff', border: `1px solid ${C.rule}`, borderRadius: 10, padding: 5, boxShadow: '0 16px 40px -12px rgba(14,23,51,0.35)' }}>
+        <div className="animate-fadeIn" role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: 280, zIndex: 40, background: '#fff', border: `1px solid ${C.rule}`, borderRadius: 10, padding: 5, boxShadow: '0 16px 40px -12px rgba(14,23,51,0.35)' }}>
           {[
             ['Descargar backup completo', 'Excel con campañas, objetivos, cortes y sedes', bajar],
             ['Restaurar desde un backup', 'Volver la base al punto de un Excel de backup', () => { setAbierto(false); onRestaurar() }],
-          ].map(([t, d, fn]) => (
-            <button key={t} onClick={fn} style={item}
+            ...(onCerrar ? [['Cerrar la campaña…', 'Revisás el resultado y confirmás antes de aplicar', () => { setAbierto(false); onCerrar() }, true]] : []),
+          ].map(([t, d, fn, separado]) => (
+            <button key={t} onClick={fn} role="menuitem" style={separado ? { ...item, borderTop: `1px solid ${C.ruleSoft}`, borderRadius: '0 0 7px 7px', marginTop: 4, paddingTop: 12 } : item}
               onMouseEnter={e => { e.currentTarget.style.background = C.ruleSoft }}
               onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: C.ink }}>{t}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: separado ? C.crimson : C.ink }}>{t}</div>
               <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 2 }}>{d}</div>
             </button>
           ))}
@@ -513,14 +533,34 @@ export function useUltimaOp(historial, campanas) {
 
 export { DeshacerModal }
 
-// Acciones de campaña para el encabezado: respaldo (backup / restaurar) y
-// el cierre — el botón rojo, bien visible, que late cuando la campaña ya
-// terminó y todavía no se cerró.
+// ── Pedido de cierre desde otra parte de la pantalla ───────────────────────
+// AccionesCampana (en el encabezado) tiene todo lo que necesita el cierre
+// (sedes, historial, refrescar campañas). La línea de la semana solo avisa y
+// pide abrirlo: AccionesCampana se anota acá mientras está montada.
+let cierre = null
+const avisar = new Set()
+function publicarCierre(v) { cierre = v; avisar.forEach(f => f()) }
+export function useCierreCampana() {
+  return useSyncExternalStore(
+    (f) => { avisar.add(f); return () => avisar.delete(f) },
+    () => cierre,
+    () => null,
+  )
+}
+
+// Acciones de campaña para el encabezado: un menú "Campaña" con respaldo,
+// restauración y cierre. Sin botón rojo ni latido.
 export function AccionesCampana({ campanas, campanaActiva, data, stats, sedes, historial, onCampanasChanged, onRecargarCampana, onAviso }) {
   const [modal, setModal] = useState(null) // 'cierre' | 'restaurar'
   const camp = campanas?.find(c => c.id === campanaActiva)
   const hayActiva = campanas?.some(c => c.estado === 'activa')
-  const { activa, vencida } = situacionCampana(camp)
+  const { activa, fin, diasAlFin, vencida } = situacionCampana(camp)
+
+  useEffect(() => {
+    if (!activa) { publicarCierre(null); return }
+    publicarCierre({ nombre: camp?.nombre, fin, diasAlFin, vencida, abrir: () => setModal('cierre') })
+    return () => publicarCierre(null)
+  }, [activa, camp?.nombre, fin, diasAlFin, vencida])
 
   // Después de restaurar, la campaña que se estaba viendo puede no existir
   // más: se vuelve a la activa del backup (o la última).
@@ -533,18 +573,7 @@ export function AccionesCampana({ campanas, campanaActiva, data, stats, sedes, h
 
   return (
     <>
-      <MenuRespaldo onRestaurar={() => setModal('restaurar')} onAviso={onAviso} />
-      {activa && (
-        <button onClick={() => setModal('cierre')} className={`btn-press${vencida ? ' latido' : ''}`} style={{
-          height: 38, padding: '0 16px', borderRadius: 8, fontSize: 13.5, fontWeight: 800, fontFamily: F.body,
-          cursor: 'pointer', background: C.crimson, color: '#fff', border: 'none', display: 'flex', alignItems: 'center', gap: 8,
-        }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" />
-          </svg>
-          Cerrar campaña
-        </button>
-      )}
+      <MenuRespaldo onRestaurar={() => setModal('restaurar')} onAviso={onAviso} onCerrar={activa ? () => setModal('cierre') : null} />
       {!hayActiva && (
         <button onClick={() => setModal('cierre')} className="btn-press" style={{
           height: 38, padding: '0 16px', borderRadius: 8, fontSize: 13.5, fontWeight: 800, fontFamily: F.body,

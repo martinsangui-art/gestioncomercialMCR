@@ -113,7 +113,8 @@ function leerHoja(ws, XLSX, nombreHoja, setRed) {
   // título que diga total / inscriptos / ingresados / acumulado. (Antes
   // ganaba el "total": un "Total 1er Ingreso" al lado de la fecha se llevaba
   // la columna equivocada.)
-  const iTotalTexto = header.findIndex(h => /total|ingresad|ingresant|acumulad|inscript/.test(h) && !/%|porc|objetivo|\bobj|meta|anterior/.test(h))
+  const esColTotal = (h) => /total|ingresad|ingresant|acumulad|inscript/.test(h) && !/%|porc|objetivo|\bobj|meta|anterior/.test(h)
+  const iTotalTexto = header.findIndex(esColTotal)
   let iTotal = -1
   let detectadoPorFecha = false
   let otraColumnaTotal = null
@@ -146,6 +147,16 @@ function leerHoja(ws, XLSX, nombreHoja, setRed) {
     } else {
       iTotal = iTotalTexto
     }
+  }
+  const rng1 = XLSX.utils.decode_range(ws['!ref'])
+  const colInfo = (i) => ({ letra: XLSX.utils.encode_col(rng1.s.c + i), titulo: String(headerRaw[i] ?? '').trim() || String(arriba[i] ?? '').trim() })
+  // Sin fecha en los títulos y con varias columnas "Total …" se toma la
+  // primera, pero no hay forma de saber si es la del corte: se informa cuál
+  // se tomó y cuáles otras había, para que Cele lo confirme (semáforo rojo).
+  let columnasTotal = null
+  if (!detectadoPorFecha && iTotal !== -1) {
+    const cand = header.map((h, i) => i).filter(i => i !== iCod && i !== iSede && esColTotal(header[i]))
+    if (cand.length > 1) columnasTotal = { elegida: colInfo(iTotal), otras: cand.filter(i => i !== iTotal).map(colInfo) }
   }
   // Sin un título que diga "total" o una fecha, NO se adivina la columna (antes
   // se tomaba la última con algo escrito): leer la columna equivocada es el
@@ -215,6 +226,8 @@ function leerHoja(ws, XLSX, nombreHoja, setRed) {
     if (!cod || cod === 'undefined') continue
     if (!continuacion) previa = { cod, base: baseNombre(nombre) }
     const valor = row[iTotal]
+    // Celda vacía: se guarda como 0, pero se avisa (no es lo mismo que un 0)
+    const vacia = String(valor ?? '').trim() === ''
     const total = aNumero(valor)
     // Inscriptos: entero y no negativo. Cualquier otra cosa ("s/d", 3,5, -2)
     // es un error del Excel y la sede no se puede guardar así.
@@ -222,13 +235,13 @@ function leerHoja(ws, XLSX, nombreHoja, setRed) {
     const objetivoExcel = iObj >= 0 && String(row[iObj] ?? '').trim() !== '' && !isNaN(aNumero(row[iObj])) ? aNumero(row[iObj]) : null
     const anioAnterior = iAnt >= 0 && String(row[iAnt] ?? '').trim() !== '' && !isNaN(aNumero(row[iAnt])) ? aNumero(row[iAnt]) : null
     // fila = número de fila en el Excel (como lo ve Cele en la planilla), para controlar a ojo
-    filas.push({ cod, sede: nombre || `Sede ${cod}`, total, objetivoExcel, anioAnterior, continuacion, fila: range.s.r + i + 1, enRed: setRed ? setRed.has(cod) : true })
+    filas.push({ cod, sede: nombre || `Sede ${cod}`, total, vacia, objetivoExcel, anioAnterior, continuacion, fila: range.s.r + i + 1, enRed: setRed ? setRed.has(cod) : true })
   }
   if (!filas.length) return null
 
   return {
     nombreHoja, filas, filasInvalidas, filasTotal, desagregado,
-    meta: { columnaTotal, letraColumna: XLSX.utils.encode_col(range.s.c + iTotal), filaTitulos: range.s.r + hIdx + 1, fechasEnTitulos, detectadoPorFecha, otraColumnaTotal, fechaCorte, fechaAmbigua, tieneObjetivo: iObj !== -1, codDesdeNombre: soloSede },
+    meta: { columnaTotal, letraColumna: XLSX.utils.encode_col(range.s.c + iTotal), filaTitulos: range.s.r + hIdx + 1, fechasEnTitulos, detectadoPorFecha, otraColumnaTotal, columnasTotal, fechaCorte, fechaAmbigua, tieneObjetivo: iObj !== -1, codDesdeNombre: soloSede },
     iTotal, iCod, iSede, hIdx,
     puntaje: setRed ? filas.filter(f => f.enRed).length : filas.length,
   }
@@ -334,6 +347,8 @@ export function parseCorte(arrayBuffer, XLSX, { codigosRed = [] } = {}) {
       pais,
       sumadas: sumar ? [...repetidos] : sumadasPorModalidad,
       filasInvalidas: h.filasInvalidas.filter(f => !setRed || setRed.has(f.cod)),
+      // Sedes de la zona con la celda del total vacía (se guardan como 0)
+      celdasVacias: h.filas.filter(f => f.enRed && f.vacia).map(f => ({ cod: f.cod, sede: f.sede, fila: f.fila })),
       totalFilas: sedes.length,
     },
   }

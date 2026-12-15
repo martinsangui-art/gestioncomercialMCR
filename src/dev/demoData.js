@@ -87,6 +87,7 @@ export function demoJsonp(action, params) {
     case 'sedes': case 'sedes_todas': return sedes
     case 'objetivos': return c === 'C2' ? objetivos : []
     case 'historial': return c === 'C2' ? historial : []
+    case 'informe_estado': return demoInformeEstado(params)
     case 'semana_actual': return c === 'C2' ? semanaActual() : []
     case 'log_envios': return enviosDemo
     case 'ultimo_deshacer': return { id: '1', fecha_hora: '2026-08-21 10:12', accion: 'agregar_semana', descripcion: 'Carga del corte 21/08/2026 · 2do Ingreso 2026' }
@@ -150,4 +151,18 @@ export function demoAgregarSemana({ fecha, sedes: lista, reemplazar }) {
     historial.push({ fecha, cod_sede: String(s.cod), sede: s.sede, 'campaña': '2do Ingreso 2026', total: tot, objetivo: obj, pct: obj ? tot / obj : 0, anio_anterior: s.anio_anterior ?? '' })
   })
   return new Promise(res => setTimeout(() => res({ insertadas: lista.length }), 700))
+}
+
+// Informes cerrados (solo demo, en sessionStorage para simular la planilla)
+const CLAVE_INFORMES_DEMO = 'demo_informes_cerrados'
+const informesDemo = (() => { try { return JSON.parse(sessionStorage.getItem(CLAVE_INFORMES_DEMO)) || {} } catch { return {} } })()
+export function demoInforme({ action, campana, lunes, contenido }) {
+  const k = campana + '|' + lunes
+  if (action === 'cerrar_informe') informesDemo[k] = { cerrado: new Date().toISOString(), contenido: JSON.parse(contenido) }
+  else delete informesDemo[k]
+  try { sessionStorage.setItem(CLAVE_INFORMES_DEMO, JSON.stringify(informesDemo)) } catch { /* en memoria */ }
+  return new Promise(res => setTimeout(() => res({ cerrado: informesDemo[k]?.cerrado || null }), 400))
+}
+export function demoInformeEstado({ campana, lunes }) {
+  return informesDemo[campana + '|' + lunes] || { cerrado: null }
 }

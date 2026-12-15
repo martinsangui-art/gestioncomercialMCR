@@ -14,7 +14,12 @@ export default function BuscadorSedes({ data, siglas = {}, onElegir, onClose }) 
   const inputRef = useRef(null)
   const listaRef = useRef(null)
 
-  useEffect(() => { inputRef.current?.focus() }, [])
+  // El foco entra al campo y, al cerrar, vuelve a donde estaba
+  useEffect(() => {
+    const opener = document.activeElement
+    inputRef.current?.focus()
+    return () => { if (opener && opener !== document.body && document.contains(opener)) opener.focus?.({ preventScroll: true }) }
+  }, [])
 
   const resultados = useMemo(() => {
     const n = normalizar(q.trim())
@@ -36,6 +41,7 @@ export default function BuscadorSedes({ data, siglas = {}, onElegir, onClose }) 
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel(i => Math.min(i + 1, resultados.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(i => Math.max(i - 1, 0)) }
     else if (e.key === 'Enter' && resultados[sel]) { e.preventDefault(); onElegir(resultados[sel]) }
+    else if (e.key === 'Tab') { e.preventDefault() } // el único control es el campo: el foco queda adentro
     else if (e.key === 'Escape') { e.preventDefault(); e.nativeEvent.preventDefault(); onClose() }
   }
 
