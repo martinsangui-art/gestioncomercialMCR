@@ -9,6 +9,47 @@
 // ════════════════════════════════════════════════════════════════════════
 export const NOVEDADES = [
   {
+    id: '2026-12-15-anio-anterior',
+    fecha: '2026-12-15',
+    titulo: 'Comparación con el año pasado',
+    detalle: [
+      'El Excel trae cuántos inscriptos había el año pasado a la misma fecha. Desde ahora la app lo guarda en cada carga.',
+      'En el tablero, abajo del cumplimiento de la zona, ves el total del año pasado y la diferencia en %. En la ficha de cada sede, lo mismo para esa sede.',
+      'Aparece a partir del próximo Excel que cargues.',
+    ],
+  },
+  {
+    id: '2026-12-15-comprobante-del-corte',
+    fecha: '2026-12-15',
+    titulo: 'Comprobante del corte: ya no hace falta controlar a mano',
+    detalle: [
+      'Después de guardar el Excel se abre el comprobante. Ahí ves sede por sede el número del Excel y el que quedó guardado (releído de la planilla), cada uno con su tilde verde y la fila del Excel de donde salió.',
+      'Además, la app compara contra la fila TOTALES del propio Excel. Si la suma de todas las sedes no da el total del archivo, te avisa antes de guardar.',
+      'Antes de guardar ves un semáforo: en rojo, lo que tenés que mirar sí o sí (por ejemplo, una sede que pasó a 0 o un Excel igual al de la semana pasada), y cada aviso en rojo se confirma por separado.',
+      'Si todo coincide, el comprobante termina con «Todo coincide» y un botón para ir directo a mandar los mails. Lo podés volver a ver desde la línea de la semana con «Ver el comprobante».',
+    ],
+    id: '2026-12-15-estados-y-mail',
+    fecha: '2026-12-15',
+    titulo: 'Cuatro estados para cada sede y un mail más claro',
+    detalle: [
+      'Antes «En objetivo» quería decir «50% o más». Ahora cada sede está en uno de cuatro estados: Cumplió (100% o más, verde), Encaminada (50% a 99%, verde claro), Rezagada (menos del 50%, ámbar) y Sin ingresos (rojo). Los vas a ver en el tablero, en Sedes (también para filtrar), en la ficha, en los PDF y en el Excel de resultados.',
+      'El mail a las sedes trae una tarjeta con el % grande, una barra de avance y una frase («¡Objetivo cumplido!» o «Faltan 4 para el objetivo»). En el celular ya no se corta.',
+      'La despedida va según el día: «¡Feliz fin de semana!» si lo mandás jueves o viernes, «Saludos cordiales.» los otros días. Si tu texto guardado tenía la despedida y el cierre de siempre, se actualizan solos; lo que escribiste distinto queda igual.',
+      'El botón «Informes» ahora se llama «Imprimir / PDF», para no confundirlo con la pestaña Informe.',
+    ],
+    ir: { view: 'envio', texto: 'Ver el mail en Envío' },
+  },
+  {
+    id: '2026-12-15-auditoria-ajustes',
+    fecha: '2026-12-15',
+    titulo: 'Ajustes de seguridad y exactitud',
+    detalle: [
+      'Si cargás un Excel con la fecha de un corte que ya está guardado, ahora la app te pide confirmar antes de reemplazarlo.',
+      'El PDF «Estado del corte» muestra el cumplimiento de la zona con la misma cifra que el tablero.',
+      'Las tildes de «enviada» ya no se mezclan si cambiás de campaña mientras carga.',
+    ],
+  },
+  {
     id: '2026-12-02-observacion-general',
     fecha: '2026-12-02',
     titulo: 'Observaciones generales, sin sede',

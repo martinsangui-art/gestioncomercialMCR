@@ -3,7 +3,7 @@ import { obtenerObjetivos, cerrarCampana, obtenerUltimoDeshacer, deshacerUltimo,
 import { C, F, cifra } from '../lib/theme'
 import { descargarBackupExcel, descargarResultadosExcel, leerBackupExcel } from '../lib/excel'
 import ModalShell from './ModalShell'
-import { fmtFecha, hoyIso, diasEntre, nombreCorto } from '../lib/formato'
+import { fmtFecha, hoyIso, diasEntre, nombreCorto, contarEstados } from '../lib/formato'
 import { generarInformeCierre } from './InformesPDF'
 
 const labelStyle = { fontSize: 11, fontWeight: 600, color: C.inkSoft, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8, fontFamily: F.body }
@@ -159,13 +159,13 @@ function CierreModal({ campanas, campanaActiva, data, stats, sedes, historial, o
                 La campaña cierra con el último corte cargado{fechaCorte ? <> — <strong style={{ color: C.ink }}>{fmtFecha(fechaCorte)}</strong></> : null}.
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-                <Dato label="cumplimiento de la zona" value={`${stats.pctGlobal}%`} color={stats.pctGlobal >= 50 ? C.ok : C.warn} />
+                <Dato label="cumplimiento de la zona" value={`${stats.pctGlobal}%`} color={stats.pctGlobal >= 50 ? C.ok : C.warnText} />
                 <Dato label={`inscriptos de ${stats.totalObj}`} value={stats.totalIng} color={C.navy} />
-                <Dato label="sedes en objetivo" value={`${stats.enObj}/${stats.total}`} color={C.ok} />
+                <Dato label="cumplieron el objetivo" value={`${contarEstados(data).cumplio}/${data.length}`} color={C.ok} />
               </div>
             </>
           ) : (
-            <div style={{ fontSize: 13, color: C.warn, marginBottom: 16 }}>Esta campaña no tiene cortes cargados.</div>
+            <div style={{ fontSize: 13, color: C.warnText, marginBottom: 16 }}>Esta campaña no tiene cortes cargados.</div>
           )}
 
           <div style={{ background: C.paper, borderLeft: `3px solid ${C.inkSoft}`, padding: '10px 14px', fontSize: 12.5, lineHeight: 1.55, color: C.inkSoft, marginBottom: 16 }}>
@@ -579,7 +579,7 @@ export function PanelCerrada({ camp, data, stats, historial, onAviso }) {
       <div style={{ flex: 1, minWidth: 240 }}>
         <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: C.inkSoft }}>Campaña cerrada{camp.fecha_cierre ? ` el ${fmtFecha(camp.fecha_cierre)}` : ''}</div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginTop: 6 }}>
-          <span style={{ ...cifra(44), color: stats.pctGlobal >= 50 ? C.ok : C.warn }}>{stats.pctGlobal}%</span>
+          <span style={{ ...cifra(44), color: stats.pctGlobal >= 50 ? C.ok : C.warnText }}>{stats.pctGlobal}%</span>
           <span style={{ fontSize: 14.5, color: C.ink }}>resultado final · <strong style={{ fontFamily: F.mono }}>{stats.totalIng}</strong> de <strong style={{ fontFamily: F.mono }}>{stats.totalObj}</strong> inscriptos</span>
         </div>
         <div style={{ fontSize: 13, color: C.inkSoft, marginTop: 6 }}>Queda en modo consulta. Para compararla con otra campaña: Historial → Comparar campañas.</div>

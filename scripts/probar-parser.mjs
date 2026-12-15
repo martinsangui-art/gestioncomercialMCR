@@ -221,5 +221,51 @@ const totalDe = (r, cod) => r.sedes.find(s => s.cod === String(cod))?.total
   })
 }
 
+// N. Formato REAL que recibe Cele (dic 2026): "Como Vamos SEDES 1 Ingreso 2027".
+//    Fila 1: títulos combinados (Total acumulado, Año anterior, %); fila 2:
+//    Cod Sede | Sede | Obj 1er Ingreso | <fecha nativa>; filas de modalidad sin
+//    código ("... Modo 7"); #DIV/0! en las columnas de %; fila TOTALES al final
+//    con el total general del país. Números inventados (el repo es público).
+{
+  const fReal = new Date(2026, 11, 11, 0, 0, 48)
+  const filasSede = [
+    [1, 'SALTA - CASTAÑARES PRESENCIAL', 5000, 2000, 1900, '5%', '40%'],
+    [2, 'UCASAL - PELLEGRINI 790', '', '', '', '#DIV/0!', '#DIV/0!'],
+    [10, 'DELEGACION S S DE JUJUY - JUJUY Modo 1', 400, 90, 95, '-5%', '22%'],
+    ['', 'DELEGACION S S DE JUJUY - JUJUY Modo 7', 300, 80, 70, '14%', '26%'],
+    ...Object.entries(RED).map(([c, n], i) => [Number(c), `${n} - BUENOS AIRES`, 30, 10 + i, 8, '25%', '33%']),
+    ...OTRAS.slice(0, 20).map(([c, n], i) => [c, n, 40, i, 3, '0%', '0%']),
+  ]
+  const sumaD = filasSede.reduce((a, f) => a + (Number(f[3]) || 0), 0)
+  const armar = (totalD) => {
+    const aoa = [
+      ['', '', '', 'Total acumulado', 'Año Anterior Misma Fecha', '% sobre Año anterior', '% Cumplimiento objetivo'],
+      ['Cod Sede', 'Sede', 'Obj 1er Ingreso', fReal, '', '', ''],
+      ...filasSede,
+      ['', 'TOTALES', '14,535', totalD, 999, '11%', '36%'],
+    ]
+    const wb = XLSX.utils.book_new()
+    const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true })
+    ws['!merges'] = [{ s: { c: 4, r: 0 }, e: { c: 4, r: 1 } }, { s: { c: 5, r: 0 }, e: { c: 5, r: 1 } }, { s: { c: 6, r: 0 }, e: { c: 6, r: 1 } }]
+    XLSX.utils.book_append_sheet(wb, ws, 'Como Vamos SEDES 1 Ingreso 2027')
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx', cellDates: true })
+  }
+  const buf = armar(sumaD)
+  const r = parseCorte(buf, XLSX, { codigosRed })
+  const v = verificarCorte(buf, XLSX, r, codigosRed)
+  check('formato real: toma la columna D (fecha del corte)', r.meta.letraColumna === 'D' && v.columna === 'D', r.meta.letraColumna)
+  check('formato real: fecha 11/12/2026 sin ambigüedad', r.meta.fechaCorte === '2026-12-11' && !r.meta.fechaAmbigua, r.meta.fechaCorte)
+  check('formato real: solo las sedes de la red', r.sedes.length === 5 && r.meta.esNacional, r.sedes.length)
+  check('formato real: doble lectura OK', v.ok, JSON.stringify(v.problemas))
+  check('formato real: Excel TOTALES = suma de todas las filas', v.controlTotales.estado === 'ok' && v.controlTotales.excel === sumaD, JSON.stringify(v.controlTotales))
+  check('formato real: fila de origen de cada sede', v.filasPorSede['87'] && v.filasPorSede['87'].length === 1 && v.filasPorSede['87'][0] > 2, JSON.stringify(v.filasPorSede))
+  const r2 = parseCorte(armar(sumaD + 7), XLSX, { codigosRed })
+  const v2 = verificarCorte(armar(sumaD + 7), XLSX, r2, codigosRed)
+  check('formato real: TOTALES que no cierra → difiere', v2.controlTotales.estado === 'difiere' && v2.controlTotales.excel - v2.controlTotales.filas === 7, JSON.stringify(v2.controlTotales))
+  const aoaSin = [['Cod Sede', 'Sede', fReal], ...Object.entries(RED).map(([c, n], i) => [Number(c), n, i])]
+  const bSin = libro([['H', aoaSin]]); const r3 = parseCorte(bSin, XLSX, { codigosRed })
+  check('sin fila TOTALES → sin_fila (no bloquea)', verificarCorte(bSin, XLSX, r3, codigosRed).controlTotales.estado === 'sin_fila')
+}
+
 console.log(fallas ? `\n${fallas} prueba(s) fallaron` : '\nTodo OK')
 process.exit(fallas ? 1 : 0)

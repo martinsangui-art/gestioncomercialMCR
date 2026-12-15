@@ -7,6 +7,7 @@ import ExcelUploader from './components/ExcelUploader'
 import InformesPDF from './components/InformesPDF'
 import { AccionesCampana, PanelCerrada, DeshacerModal, useUltimaOp, situacionCampana } from './components/CampanaAcciones'
 import LineaSemana from './components/LineaSemana'
+import ComprobanteCorte, { leerUltimoComprobante } from './components/ComprobanteCorte'
 import FichaSede from './components/FichaSede'
 import BuscadorSedes from './components/BuscadorSedes'
 import { calcularParaLlamar, ultimaNotaPorSede } from './lib/analisis'
@@ -133,6 +134,7 @@ function AppShell({ onLogout }) {
   const [fichaCod, setFichaCod] = useState(null)
   const [buscando, setBuscando] = useState(false)
   const [deshaciendo, setDeshaciendo] = useState(false)
+  const [comprobante, setComprobante] = useState(null) // { comp, repeticion }
   const [notas, setNotas] = useState([])
   const [aviso, setAviso] = useState(null)
   const isMobile = useIsMobile()
@@ -162,6 +164,12 @@ function AppShell({ onLogout }) {
   }, [loading]) // eslint-disable-line
   const notasPorSede = useMemo(() => ultimaNotaPorSede(notas), [notas])
   const paraLlamar = useMemo(() => calcularParaLlamar(historial, data), [historial, data])
+  // ¿Hay comprobante guardado del corte que se ve ahora? (se lee del navegador)
+  const comprobanteDelCorte = useMemo(() => {
+    const c = leerUltimoComprobante()
+    const f = data[0]?.fecha ? String(data[0].fecha).slice(0, 10) : null
+    return !!(c && f && c.fecha === f && c.campana === campanas.find(x => x.id === campanaActiva)?.nombre)
+  }, [data, campanas, campanaActiva, comprobante]) // eslint-disable-line react-hooks/exhaustive-deps
   const siglas = useMemo(() => siglasSedes(data), [data])
 
   // Ctrl+K / ⌘K abre el buscador de sedes desde cualquier pantalla (si hay
@@ -252,6 +260,8 @@ function AppShell({ onLogout }) {
               data={data} copied={copied} paraLlamar={paraLlamar} ultimaOp={ultimaOp} vencida={vencida}
               onCargarExcel={abrirUploader} onIrEnvio={() => irA('envio')} onIrLlamar={irALlamar}
               onDeshacer={() => setDeshaciendo(true)}
+              onVerComprobante={() => { const c = leerUltimoComprobante(); if (c) setComprobante({ comp: c, repeticion: true }) }}
+              hayComprobante={comprobanteDelCorte}
             />
           )}
           {view === 'dashboard' && cerrada && data.length > 0 && (
@@ -266,6 +276,7 @@ function AppShell({ onLogout }) {
                 historial={historial}
                 onUpload={subirExcel}
                 onGuardado={(txt) => setAviso({ texto: txt, tono: 'ok' })}
+                onComprobante={(c) => setComprobante({ comp: c, repeticion: false })}
                 campanas={campanas}
                 campanaActiva={campanaActiva}
                 sedesConocidas={sedes}
@@ -319,6 +330,10 @@ function AppShell({ onLogout }) {
       {buscando && (
         <BuscadorSedes data={data} siglas={siglas} onClose={() => setBuscando(false)}
           onElegir={(d) => { setBuscando(false); setFichaCod(d.cod_sede) }} />
+      )}
+      {comprobante && (
+        <ComprobanteCorte comp={comprobante.comp} repeticion={comprobante.repeticion}
+          onClose={() => setComprobante(null)} onIrEnvio={() => irA('envio')} />
       )}
       {deshaciendo && ultimaOp && (
         <DeshacerModal op={ultimaOp} onClose={() => setDeshaciendo(false)} onDone={onDeshecho} />

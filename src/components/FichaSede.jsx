@@ -2,14 +2,14 @@ import { useState, useMemo, useEffect } from 'react'
 import { obtenerNotasSede, agregarNotaSede } from '../hooks/useSheets'
 import { C, F, cifra } from '../lib/theme'
 import ModalShell from './ModalShell'
-import { estadoSede, nombreCorto } from '../lib/formato'
+import { estadoSede, nombreCorto, ESTADOS_SEDE } from '../lib/formato'
+import { useIsMobile } from '../hooks/useIsMobile'
+import { interanualSede } from '../lib/interanual'
 
 export { estadoSede, nombreCorto }
-export const ESTADOS = {
-  ok:   { label: 'En objetivo',  sub: '50% o más',       color: C.ok },
-  prog: { label: 'En progreso',  sub: 'entre 1% y 49%',  color: C.warn },
-  cero: { label: 'Sin ingresos', sub: 'todavía en cero', color: C.danger },
-}
+// Los cuatro estados (Cumplió / Encaminada / Rezagada / Sin ingresos): la
+// definición vive en lib/formato.js
+export const ESTADOS = ESTADOS_SEDE
 
 // "hace 3 días" a partir de una fecha 'yyyy-mm-dd' o 'yyyy-mm-dd HH:mm'
 export function hace(fecha) {
@@ -37,6 +37,7 @@ function Notas({ d, onNotaAgregada }) {
   const [nueva, setNueva] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)
+  const isMobile = useIsMobile()
 
   const cargar = () => {
     setCargando(true)
@@ -75,7 +76,8 @@ function Notas({ d, onNotaAgregada }) {
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
         {FRASES.map(f => (
           <button key={f} onClick={() => agregar(f)} disabled={guardando} style={{
-            fontSize: 12.5, padding: '5px 10px', borderRadius: 20, border: `1px solid ${C.rule}`,
+            fontSize: isMobile ? 13.5 : 12.5, padding: isMobile ? '0 14px' : '5px 10px', minHeight: isMobile ? 44 : undefined,
+            borderRadius: isMobile ? 22 : 20, border: `1px solid ${C.rule}`,
             background: '#fff', color: C.ink, cursor: 'pointer', fontFamily: F.body,
           }}>{f}</button>
         ))}
@@ -131,7 +133,7 @@ function Recorrido({ filas }) {
           <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
             {filas.map((r, i) => {
               const ultima = i === filas.length - 1
-              const color = r.total === 0 ? C.danger : r.pct >= 50 ? C.ok : C.warn
+              const color = ESTADOS_SEDE[estadoSede(r)].color
               return (
                 <span key={r.fecha} style={{
                   position: 'absolute', left: `${x(r.pct) / W * 100}%`, top: i * FILA + FILA / 2,
@@ -182,22 +184,28 @@ export default function FichaSede({ d, sigla, historial, onClose, onNotaAgregada
       })
   }, [historial, d.cod_sede])
 
+  const ia = interanualSede(d)
   const chip = (txt, fg, bg) => <span style={{ fontSize: 12.5, fontWeight: 600, color: fg, background: bg, padding: '4px 10px', borderRadius: 20, whiteSpace: 'nowrap' }}>{txt}</span>
 
   return (
     <ModalShell onClose={onClose} title={d.sede} sub={`${sigla ? sigla + ' · ' : ''}Código ${d.cod_sede} · ${d.email || 'sin email cargado'}`} maxWidth={600}>
       <div style={{ flex: 1, overflow: 'auto', padding: '22px 22px 20px', display: 'flex', flexDirection: 'column', gap: 26, fontFamily: F.body }}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 18, flexWrap: 'wrap' }}>
-          <div style={{ ...cifra(64), color: e.color }}>{d.pct}<span style={{ fontSize: 30 }}>%</span></div>
+          <div style={{ ...cifra(64), color: e.texto }}>{d.pct}<span style={{ fontSize: 30 }}>%</span></div>
           <div style={{ paddingBottom: 4, minWidth: 0 }}>
             <div style={{ fontSize: 15, color: C.ink }}><strong style={{ fontFamily: F.mono }}>{d.total}</strong> inscriptos de un objetivo de <strong style={{ fontFamily: F.mono }}>{d.objetivo}</strong></div>
             <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-              {chip(e.label, '#fff', e.color)}
+              {chip(e.label, e.chipFg, e.chipBg)}
               {d.var !== null && d.var !== undefined && chip(
                 d.var > 0 ? `+${d.var} en este corte` : d.var === 0 ? 'Sin avance en este corte' : `${d.var} en este corte`,
-                d.var > 0 ? C.ok : d.var < 0 ? C.danger : '#8A5D00',
-                d.var > 0 ? '#E3F4EC' : d.var < 0 ? '#FBE7EA' : '#FBF0D9')}
-              {chip(faltan > 0 ? `Le faltan ${faltan}` : 'Objetivo cumplido', faltan > 0 ? C.ink : C.navy, faltan > 0 ? C.ruleSoft : C.celesteSoft)}
+                d.var > 0 ? '#0B6B49' : d.var < 0 ? '#9B1027' : C.warnInk,
+                d.var > 0 ? '#E3F4EC' : d.var < 0 ? '#FBE7EA' : C.warnSoft)}
+              {ia && chip(
+                `Año pasado a esta fecha: ${ia.anterior}${ia.pct !== null ? ` (${ia.dif >= 0 ? '+' : ''}${ia.pct}%)` : ''}`,
+                ia.dif >= 0 ? C.navy : '#9B1027', ia.dif >= 0 ? C.celesteSoft : '#FBE7EA')}
+              {faltan > 0
+                ? chip(`Le faltan ${faltan}`, C.ink, C.ruleSoft)
+                : d.total > d.objetivo && chip(`${d.total - d.objetivo} por encima del objetivo`, C.navy, C.celesteSoft)}
             </div>
           </div>
         </div>

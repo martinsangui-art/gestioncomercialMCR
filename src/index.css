@@ -137,3 +137,14 @@
 /* Placas del tablero: se levantan un poco al señalarlas */
 .placa:hover, .placa-activa { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 0 0 2px #7FB2F0, 0 12px 20px -10px rgba(14,23,51,0.8) !important; }
 .placa:focus-visible { outline: none; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #7FB2F0 !important; }
+
+/* Comprobante del corte: el tilde se dibuja y el sello se asienta */
+@keyframes tildePop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes tildeTrazo { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes selloIn { 0% { transform: translateY(8px) scale(.97); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.tilde-pop { animation: tildePop .32s cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: center; }
+.tilde-trazo { stroke-dasharray: 24; animation: tildeTrazo .3s .08s ease-out both; }
+.sello-in { animation: selloIn .4s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .tilde-pop, .tilde-trazo, .sello-in { animation: none; }
+}

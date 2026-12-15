@@ -1,14 +1,16 @@
 import { useState, useEffect, useRef } from 'react'
 import { C, F } from '../lib/theme'
+import { ESTADOS_SEDE } from '../lib/formato'
 
 // ── Casillero: la placa de un tablero de salidas ───────────────────────────
 // Cada sede es una placa "split-flap" como las de los carteles de terminales
 // y aeropuertos: la sigla en blanco atravesada por la bisagra de la placa,
-// una luz de estado en la esquina (verde / ámbar / rojo), la franja de avance
+// una luz de estado en la esquina (verde pleno = cumplió, verde claro =
+// encaminada, ámbar = rezagada, rojo = sin ingresos), la franja de avance
 // hacia el objetivo abajo y un "+N" celeste si sumó inscriptos en este corte.
 // Al entrar a la página las letras giran hasta frenar en cada sigla.
 
-const LUZ = { ok: '#3DD598', prog: '#F5B83D', cero: '#FF6B7D' }
+const LUZ = Object.fromEntries(Object.entries(ESTADOS_SEDE).map(([k, e]) => [k, e.luz]))
 const LETRAS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 const reduceMovimiento = () =>
@@ -43,14 +45,14 @@ export function useAnimarTablero() {
 }
 
 export default function Casillero({
-  sigla = '···', estado = 'ok', pct = 0, variacion = null,
+  sigla = '···', estado = 'cumplio', pct = 0, variacion = null,
   encendido = true, alerta = false, compacto = false, animar = false, retraso = 0,
   etiqueta, activo = false, onClick, onHover,
 }) {
   const letras = useLetrasQueGiran(sigla, animar, retraso)
   const ref = useRef(null)
   const W = compacto ? 50 : 62, H = compacto ? 38 : 50
-  const luz = encendido ? LUZ[estado] : alerta ? LUZ.cero : 'rgba(255,255,255,0.18)'
+  const luz = encendido ? (LUZ[estado] || LUZ.cumplio) : alerta ? LUZ.cero : 'rgba(255,255,255,0.18)'
   const avance = Math.max(0, Math.min(pct, 100))
   const Tag = onClick ? 'button' : 'span'
 
@@ -95,7 +97,8 @@ export default function Casillero({
       <span aria-hidden="true" style={{
         position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', paddingTop: compacto ? 0 : 1,
         fontFamily: F.mono, fontSize: compacto ? 13.5 : 17, fontWeight: 700, letterSpacing: '0.08em',
-        color: encendido ? '#F4F7FC' : 'rgba(244,247,252,0.38)', textShadow: '0 1px 0 rgba(0,0,0,0.45)',
+        // apagada: la sigla se sigue leyendo (≈5:1); lo que la distingue es la luz
+        color: encendido ? '#F4F7FC' : 'rgba(244,247,252,0.58)', textShadow: '0 1px 0 rgba(0,0,0,0.45)',
         transition: 'color .4s', whiteSpace: 'pre',
       }}>{letras}</span>
 
@@ -106,7 +109,7 @@ export default function Casillero({
       {/* franja de avance hacia el objetivo */}
       {!compacto && (
         <span aria-hidden="true" style={{ position: 'absolute', left: 7, right: 7, bottom: 5, height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.13)', overflow: 'hidden' }}>
-          <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${avance}%`, background: LUZ[estado], borderRadius: 2, transition: 'width .8s cubic-bezier(.16,1,.3,1)' }} />
+          <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${avance}%`, background: LUZ[estado] || LUZ.cumplio, borderRadius: 2, transition: 'width .8s cubic-bezier(.16,1,.3,1)' }} />
           {pct > 100 && <span style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 2, background: '#fff' }} />}
         </span>
       )}

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { C, F, useClosingTransition } from '../lib/theme'
+import { useIsMobile } from '../hooks/useIsMobile'
 
 // Modales abiertos, en orden (el último es el de arriba)
 const pilaModales = []
@@ -7,6 +8,8 @@ const pilaModales = []
 // Modal con encabezado navy + filete dorado, usado por los paneles de gestión.
 export default function ModalShell({ children, onClose, title, sub, maxWidth = 480, cerrable = true }) {
   const [closing, requestCloseAnimado] = useClosingTransition(onClose)
+  // En el celular la ✕ mide 44 px (dedo)
+  const lado = useIsMobile() ? 44 : 32
   // Mientras se guarda algo el modal no se puede cerrar (ni con ✕ ni con Escape)
   const requestClose = () => { if (cerrable) requestCloseAnimado() }
   // Escape cierra (cada modal decide si en ese momento se puede cerrar: los
@@ -37,7 +40,7 @@ export default function ModalShell({ children, onClose, title, sub, maxWidth = 4
             <div style={{ fontFamily: F.display, color: '#fff', fontWeight: 800, fontStretch: '108%', fontSize: 18 }}>{title}</div>
             {sub && <div style={{ color: 'rgba(255,255,255,.6)', fontSize: 12.5, marginTop: 3, fontFamily: F.body }}>{sub}</div>}
           </div>
-          <button onClick={requestClose} disabled={!cerrable} aria-label="Cerrar" className="btn-press" style={{ background: 'rgba(255,255,255,.1)', border: 'none', color: '#fff', width: 32, height: 32, borderRadius: 8, cursor: 'pointer', fontSize: 14, flexShrink: 0 }}>✕</button>
+          <button onClick={requestClose} disabled={!cerrable} aria-label="Cerrar" className="btn-press" style={{ background: 'rgba(255,255,255,.1)', border: 'none', color: '#fff', width: lado, height: lado, borderRadius: 8, cursor: 'pointer', fontSize: lado > 32 ? 16 : 14, flexShrink: 0 }}>✕</button>
         </div>
         {children}
       </div>

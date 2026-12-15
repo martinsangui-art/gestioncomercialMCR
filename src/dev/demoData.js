@@ -16,7 +16,9 @@ FECHAS.forEach((f, k) => {
   sedes.forEach((s, i) => {
     const obj = objetivos[i].objetivo
     const tot = Math.round(finales[i] * Math.min(1, (k + 1) / FECHAS.length + (i % 4 === 0 ? 0.25 : 0)))
-    historial.push({ fecha: f, cod_sede: s.cod_sede, sede: s.sede, 'campaña': '2do Ingreso 2026', total: tot, objetivo: obj, pct: obj ? tot / obj : 0 })
+    // Año anterior inventado: entre 70 % y 130 % de lo de este año, y algo para las que van en 0
+    const aa = Math.round(Math.max(tot, k + 1) * (0.7 + ((i * 7) % 13) / 20))
+    historial.push({ fecha: f, cod_sede: s.cod_sede, sede: s.sede, 'campaña': '2do Ingreso 2026', total: tot, objetivo: obj, pct: obj ? tot / obj : 0, anio_anterior: aa })
   })
 })
 
@@ -31,7 +33,7 @@ function semanaActual() {
     const act = historial.find(h => h.fecha === ultima && h.cod_sede === s.cod_sede)
     const prev = historial.find(h => h.fecha === anterior && h.cod_sede === s.cod_sede)
     const obj = objetivos[i].objetivo
-    return { cod_sede: s.cod_sede, sede: s.sede, email: s.email, saludo: s.saludo, objetivo: obj, total: act.total, prev: prev.total, var: act.total - prev.total, pct: Math.round(act.total / obj * 100), fecha: ultima, campana: 'C2' }
+    return { cod_sede: s.cod_sede, sede: s.sede, email: s.email, saludo: s.saludo, objetivo: obj, total: act.total, prev: prev.total, var: act.total - prev.total, pct: Math.round(act.total / obj * 100), fecha: ultima, campana: 'C2', anio_anterior: act.anio_anterior === '' || act.anio_anterior == null ? null : act.anio_anterior }
   })
 }
 
@@ -130,4 +132,22 @@ export function demoInterpretar({ desde }) {
     { fecha: dia(1), fechaDeducida: true, tipo: 'reunion', sede: 'LANÚS', hora: '10:00', motivo: 'baja de consultas\nredes de la sede', resultado: 'retomar publicaciones 3 veces por semana', acciones: '', cita: '(repetida en el Word)' },
     { fecha: dia(0), fechaDeducida: false, tipo: 'observacion', sede: 'GONZALEZ CATÁN', hora: '', motivo: '', resultado: 'banner + 2 folletos personalizados, ya en imprenta', acciones: '', cita: 'gonzalez catan banner' },
   ] }), 900))
+}
+
+// Como agregar_semana de Apps Script (solo demo, en memoria): permite probar
+// la carga del Excel, el semáforo y el comprobante sin tocar la planilla.
+// Con ?demo&falla=<cod> la "planilla" guarda mal esa sede, para ver el
+// comprobante en rojo.
+export function demoAgregarSemana({ fecha, sedes: lista, reemplazar }) {
+  if (FECHAS.includes(fecha) && !reemplazar) throw new Error('Ya existe un corte para esa fecha')
+  for (let i = historial.length - 1; i >= 0; i--) if (historial[i].fecha === fecha) historial.splice(i, 1)
+  if (!FECHAS.includes(fecha)) { FECHAS.push(fecha); FECHAS.sort() }
+  const falla = new URLSearchParams(location.search).get('falla')
+  lista.forEach(s => {
+    const i = sedes.findIndex(x => x.cod_sede === String(s.cod))
+    const obj = i >= 0 ? objetivos[i].objetivo : 0
+    const tot = String(s.cod) === falla ? s.total + 3 : s.total
+    historial.push({ fecha, cod_sede: String(s.cod), sede: s.sede, 'campaña': '2do Ingreso 2026', total: tot, objetivo: obj, pct: obj ? tot / obj : 0, anio_anterior: s.anio_anterior ?? '' })
+  })
+  return new Promise(res => setTimeout(() => res({ insertadas: lista.length }), 700))
 }

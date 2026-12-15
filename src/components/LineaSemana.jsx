@@ -7,7 +7,7 @@ import { sinObjetivo } from '../lib/envio'
 // en orden (cargar el corte → mandar los mails → llamar a las que no avanzan).
 // Muestra en qué estación está Cele y el botón de la derecha cambia según lo
 // que toca hacer ahora.
-export default function LineaSemana({ data, copied, paraLlamar, ultimaOp, vencida, onCargarExcel, onIrEnvio, onIrLlamar, onDeshacer }) {
+export default function LineaSemana({ data, copied, paraLlamar, ultimaOp, vencida, onCargarExcel, onIrEnvio, onIrLlamar, onDeshacer, onVerComprobante, hayComprobante }) {
   const isMobile = useIsMobile()
   const fecha = data[0]?.fecha ? String(data[0].fecha).slice(0, 10) : null
   const edad = fecha ? diasEntre(fecha, hoyIso()) : null
@@ -38,6 +38,7 @@ export default function LineaSemana({ data, copied, paraLlamar, ultimaOp, vencid
       extra: corteViejo ? '¿Llegó el Excel de esta semana?' : null,
       links: corteHecho ? [
         { label: 'Cargar otro corte', onClick: onCargarExcel },
+        ...(hayComprobante ? [{ label: 'Ver el comprobante', onClick: onVerComprobante }] : []),
         ...(ultimaOp?.accion === 'agregar_semana' ? [{ label: 'Deshacer la última carga', onClick: onDeshacer }] : []),
       ] : [],
     },

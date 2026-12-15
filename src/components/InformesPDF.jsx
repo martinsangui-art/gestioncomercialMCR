@@ -2,17 +2,21 @@ import { useState, useEffect } from 'react'
 import { ASSETS_PDF, precargarAssetsPDF } from '../lib/assetsPDF'
 import { C, F } from '../lib/theme'
 import ModalShell from './ModalShell'
-import { hoyIso, estadoSede, nombreCorto } from '../lib/formato'
+import { hoyIso, estadoSede, nombreCorto, ESTADOS_SEDE, contarEstados } from '../lib/formato'
 import { esc } from '../lib/envio'
 
 // Estado de cada sede con la misma regla que el resto de la app (lib/formato)
-const ORDEN_ESTADO = { ok: 0, prog: 1, cero: 2 }
-const TEXTO_ESTADO = { ok: 'En objetivo', prog: 'En progreso', cero: 'Sin ingresos' }
-const TAG_ESTADO = {
-  ok: '<span class="tag-ok">En objetivo</span>',
-  prog: '<span class="tag-w">En progreso</span>',
-  cero: '<span class="tag-bad">Sin ingresos</span>',
-}
+// (Cumplió ≥100% / Encaminada 50–99% / Rezagada 1–49% / Sin ingresos)
+const ORDEN_ESTADO = { cumplio: 0, encaminada: 1, rezagada: 2, cero: 3 }
+const TEXTO_ESTADO = Object.fromEntries(Object.entries(ESTADOS_SEDE).map(([k, e]) => [k, e.label]))
+const CLASE_TAG = { cumplio: 'tag-ok', encaminada: 'tag-enc', rezagada: 'tag-w', cero: 'tag-bad' }
+const TAG_ESTADO = Object.fromEntries(Object.keys(ESTADOS_SEDE).map(k => [k, `<span class="${CLASE_TAG[k]}">${TEXTO_ESTADO[k]}</span>`]))
+// Clase del recuadro KPI según el estado
+const KPI_ESTADO = { cumplio: 'ok', encaminada: 'enc', rezagada: 'warn', cero: 'bad' }
+// Estado de un valor suelto (un corte del historial) contra su objetivo
+const estadoDe = (total, objetivo) => estadoSede({ total, pct: objetivo > 0 ? Math.round(total * 100 / objetivo) : 0 })
+// "=" (sin cambio) en gris que se lee impreso (5,9:1)
+const GRIS_IGUAL = '#5A6480'
 
 function fmtFecha(iso) {
   if (!iso) return ''
@@ -47,7 +51,7 @@ export function estilosPDF() {
     .sede-title p{font-size:10.5px;color:#5A6480;margin:2px 0 0}
     .kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:18px}
     .kpi{border:1px solid #DCE1EA;border-left:5px solid #DCE1EA;border-radius:6px;padding:10px 12px}
-    .kpi.ok{border-left-color:#0F8A5F}.kpi.warn{border-left-color:#C98A0B}.kpi.bad{border-left-color:#C8102E}.kpi.bl{border-left-color:#1B2A6B}
+    .kpi.ok{border-left-color:#0B7A53}.kpi.enc{border-left-color:#38A776}.kpi.warn{border-left-color:#C98A0B}.kpi.bad{border-left-color:#C8102E}.kpi.bl{border-left-color:#1B2A6B}
     .kpi .n{font-size:26px;font-weight:800;font-stretch:125%;letter-spacing:-.02em;line-height:1.05;font-variant-numeric:tabular-nums}
     .kpi .l{font-size:9.5px;color:#5A6480;text-transform:uppercase;letter-spacing:.06em;margin-top:3px}
     h3{font-size:12.5px;font-weight:800;font-stretch:105%;margin:18px 0 8px;padding-bottom:5px;border-bottom:1px solid #DCE1EA}
@@ -56,8 +60,8 @@ export function estilosPDF() {
     th{text-align:left;font-size:9.5px;font-weight:600;color:#5A6480;padding:6px 8px;border-bottom:2px solid #0E1733;text-transform:uppercase;letter-spacing:.05em}
     td{padding:5px 8px;border-bottom:1px solid #E9EDF3;font-variant-numeric:tabular-nums}
     tr{page-break-inside:avoid}
-    .tag-ok,.tag-w,.tag-bad{display:inline-block;padding:1px 8px;border-radius:10px;font-weight:700;font-size:9.5px;color:#fff}
-    .tag-ok{background:#0F8A5F}.tag-w{background:#C98A0B}.tag-bad{background:#C8102E}
+    .tag-ok,.tag-enc,.tag-w,.tag-bad{display:inline-block;padding:1px 8px;border-radius:10px;font-weight:700;font-size:9.5px;color:#fff;white-space:nowrap}
+    .tag-ok{background:#0B7A53}.tag-enc{background:#E3F4EC;color:#0B6B49;box-shadow:inset 0 0 0 1px #38A776}.tag-w{background:#FBF0D9;color:#6B4A00;box-shadow:inset 0 0 0 1px #C98A0B}.tag-bad{background:#C8102E}
     .salto{page-break-before:always;break-before:page}
     .footer{margin-top:28px}
     @media print{.no-print{display:none}}
@@ -98,7 +102,7 @@ function miniChartPDF(historialSede, totalActual, obj) {
     const bH = Math.max(2, Math.round((v / mx) * (H - 25)))
     const x = 20 + i * ((W - 40) / vals.length)
     const isLast = i === vals.length - 1
-    const col = isLast ? '#1B2A6B' : v >= obj ? '#0F8A5F' : v > 0 ? '#C98A0B' : '#C8102E'
+    const col = isLast ? '#1B2A6B' : ESTADOS_SEDE[estadoDe(v, obj)].color
     return `<rect x="${x}" y="${H - 20 - bH}" width="${bW}" height="${bH}" rx="2" fill="${col}"/>
       <text x="${x + bW / 2}" y="${H - 20 - bH - 3}" text-anchor="middle" font-size="8" fill="#374151">${v}</text>`
   }).join('')
@@ -143,28 +147,31 @@ function generarPDFGeneral(data, campNombre, fecha, onToast) {
     const pb = ORDEN_ESTADO[estadoSede(b)]
     return pa !== pb ? pa - pb : a.sede.localeCompare(b.sede)
   })
-  const ok = sorted.filter(d => estadoSede(d) === 'ok').length
-  // Antes contaba "pct entre 1 y 49": una sede con inscriptos y 0% no
-  // aparecía en ningún grupo del resumen
-  const warn = sorted.filter(d => estadoSede(d) === 'prog').length
-  const zero = sorted.filter(d => estadoSede(d) === 'cero').length
+  // Los grupos salen de estadoSede: toda sede cae en uno (una con
+  // inscriptos y 0% es Rezagada, no queda afuera del resumen)
+  const n = contarEstados(sorted)
   const rows = sorted.map(d => {
     const ps = d.pct + '%'
     const tag = TAG_ESTADO[estadoSede(d)]
     const diff = d.var
     const varStr = diff !== null ? (diff > 0 ? '+' + diff : diff === 0 ? '=' : String(diff)) : '—'
-    const varColor = diff > 0 ? '#16a34a' : diff < 0 ? '#be123c' : '#9ca3af'
+    const varColor = diff > 0 ? '#0B7A53' : diff < 0 ? '#C8102E' : GRIS_IGUAL
     return `<tr><td>${esc(d.cod_sede)}</td><td>${esc(d.sede)}</td><td style="text-align:center">${d.objetivo}</td>
       <td style="text-align:center;font-weight:700">${d.total}</td>
       <td style="text-align:center;font-weight:700;color:${varColor}">${varStr}</td>
       <td style="text-align:center;font-weight:700">${ps}</td><td>${tag}</td></tr>`
   }).join('')
-  const promedio = sorted.length ? Math.round(sorted.reduce((a, d) => a + d.pct, 0) / sorted.length) : 0
+  // Cumplimiento de la zona = total inscriptos / total objetivo (la misma
+  // cifra que muestra el tablero). Antes promediaba los % de cada sede y daba
+  // otro número que la app.
+  const totIns = sorted.reduce((a, d) => a + (Number(d.total) || 0), 0)
+  const totObj = sorted.reduce((a, d) => a + (Number(d.objetivo) || 0), 0)
+  const promedio = totObj ? Math.round(totIns / totObj * 100) : 0
 
   const html = headerPDF(fecha, campNombre) +
     `<h3>Resumen ejecutivo</h3>
-    <table><tr><th>Total sedes</th><th>En objetivo ≥50%</th><th>En progreso</th><th>Sin ingresos</th><th>Promedio cumplimiento</th></tr>
-      <tr><td>${sorted.length}</td><td>${ok}</td><td>${warn}</td><td>${zero}</td><td>${promedio}%</td></tr>
+    <table><tr><th>Total sedes</th><th>Cumplieron (≥100%)</th><th>Encaminadas (50–99%)</th><th>Rezagadas (1–49%)</th><th>Sin ingresos</th><th>Cumplimiento de la zona</th></tr>
+      <tr><td>${sorted.length}</td><td>${n.cumplio}</td><td>${n.encaminada}</td><td>${n.rezagada}</td><td>${n.cero}</td><td>${promedio}%</td></tr>
     </table>
     <h3>Detalle por sede</h3>
     <table><tr><th>Cod</th><th>Sede</th><th>Objetivo</th><th>Ingresados</th><th>Var.</th><th>Cumpl.</th><th>Estado</th></tr>${rows}</table>` +
@@ -199,12 +206,12 @@ function cuerpoSede(d, historial, campNombre, conHist) {
   fechas.forEach(f => {
     const v = historial[f][String(d.cod_sede)]
     if (v !== undefined) {
-      const tag = v === 0 ? 'Sin ingresos' : v >= d.objetivo ? 'Objetivo cumplido' : 'En progreso'
-      histTabla += `<tr><td>${fmtFecha(f)}</td><td style="text-align:center;font-weight:700">${v}</td><td>${tag}</td></tr>`
+      const tag = TEXTO_ESTADO[estadoDe(v, d.objetivo)]
+      histTabla += `<tr><td>${esc(fmtFecha(f))}</td><td style="text-align:center;font-weight:700">${esc(v)}</td><td>${tag}</td></tr>`
     }
   })
 
-  const kpiClass = { ok: 'ok', prog: 'warn', cero: 'bad' }[estadoSede(d)]
+  const kpiClass = KPI_ESTADO[estadoSede(d)]
   const parts = []
   parts.push(`<div class="sede-title"><h2>${esc(d.sede)}</h2><p>Código: ${esc(d.cod_sede)} - ${esc(campNombre)}</p></div>`)
   parts.push('<div class="kpi-grid">')
@@ -243,8 +250,9 @@ export function generarInformeCierre({ camp, data, historial, porSede = false, o
   const totIng = data.reduce((a, d) => a + d.total, 0)
   const totObj = data.reduce((a, d) => a + d.objetivo, 0)
   const pctGlobal = totObj ? Math.round(totIng / totObj * 100) : 0
-  const enObj = data.filter(d => estadoSede(d) === 'ok').length
-  const sinIng = data.filter(d => estadoSede(d) === 'cero').length
+  const nEst = contarEstados(data)
+  const cumplieron = nEst.cumplio
+  const sinIng = nEst.cero
 
   // Evolución global por corte
   const porFecha = {}
@@ -264,7 +272,7 @@ export function generarInformeCierre({ camp, data, historial, porSede = false, o
     const barras = evol.map((e, i) => {
       const bH = Math.max(2, Math.round(e.pct / mx * (H - 40)))
       const x = 20 + i * step + (step - bW) / 2
-      const col = e.pct >= 50 ? '#0F8A5F' : e.pct > 0 ? '#C98A0B' : '#C8102E'
+      const col = ESTADOS_SEDE[estadoSede({ total: e.total, pct: e.pct })].color
       return `<rect x="${x}" y="${H - 22 - bH}" width="${bW}" height="${bH}" rx="2" fill="${col}"/>
         <text x="${x + bW / 2}" y="${H - 26 - bH}" text-anchor="middle" font-size="9" font-weight="700" fill="#374151">${e.pct}%</text>
         <text x="${x + bW / 2}" y="${H - 8}" text-anchor="middle" font-size="8" fill="#6b7280">${fmtFecha(e.fecha).slice(0, 5)}</text>`
@@ -291,7 +299,7 @@ export function generarInformeCierre({ camp, data, historial, porSede = false, o
     return `<tr><td style="text-align:center;font-weight:700">${i + 1}</td><td>${esc(corto(d.sede))}</td>
       <td style="text-align:center">${d.objetivo}</td><td style="text-align:center;font-weight:700">${d.total}</td>
       <td style="text-align:center;font-weight:700">${d.pct}%</td>
-      <td style="text-align:center;color:${c > 0 ? '#16a34a' : '#9ca3af'}">${c > 0 ? '+' + c : c === 0 ? '=' : c}</td><td>${tag}</td></tr>`
+      <td style="text-align:center;color:${c > 0 ? '#0B7A53' : GRIS_IGUAL}">${c > 0 ? '+' + c : c === 0 ? '=' : c}</td><td>${tag}</td></tr>`
   }).join('')
 
   const topCrec = [...data].filter(d => crec(d) > 0).sort((a, b) => crec(b) - crec(a)).slice(0, 5)
@@ -301,15 +309,15 @@ export function generarInformeCierre({ camp, data, historial, porSede = false, o
   parts.push(headerPDF(fecha, campNombre, cerrada ? 'Informe de cierre de campaña' : 'Informe de campaña (parcial)'))
   parts.push(`<div class="sede-title"><h2>${esc(campNombre)}</h2><p>${camp?.inicio ? 'Inicio ' + fmtFecha(camp.inicio) + ' · ' : ''}Último corte ${fmtFecha(fecha)}${camp?.fecha_cierre ? ' · Cerrada el ' + fmtFecha(camp.fecha_cierre) : ''} · ${fechas.length} cortes</p></div>`)
   parts.push('<div class="kpi-grid">')
-  parts.push(`<div class="kpi ${pctGlobal >= 50 ? 'ok' : 'warn'}"><div class="n">${pctGlobal}%</div><div class="l">Cumplimiento global</div></div>`)
+  parts.push(`<div class="kpi ${KPI_ESTADO[estadoSede({ total: totIng, pct: pctGlobal })]}"><div class="n">${pctGlobal}%</div><div class="l">Cumplimiento global</div></div>`)
   parts.push(`<div class="kpi bl"><div class="n">${totIng}</div><div class="l">Inscriptos de ${totObj}</div></div>`)
-  parts.push(`<div class="kpi ok"><div class="n">${enObj}/${data.length}</div><div class="l">Sedes en objetivo</div></div>`)
+  parts.push(`<div class="kpi ok"><div class="n">${cumplieron}/${data.length}</div><div class="l">Cumplieron el objetivo</div></div>`)
   parts.push(`<div class="kpi ${sinIng ? 'bad' : 'ok'}"><div class="n">${sinIng}</div><div class="l">Sedes sin ingresos</div></div>`)
   parts.push('</div>')
   if (evolSvg) { parts.push('<h3>Evolución del cumplimiento por corte</h3>'); parts.push(evolSvg) }
   if (topCrec.length) {
     parts.push('<h3>Mayor crecimiento en la campaña</h3><table><tr><th>Sede</th><th>Primer corte</th><th>Final</th><th>Crecimiento</th></tr>')
-    topCrec.forEach(d => parts.push(`<tr><td>${esc(corto(d.sede))}</td><td style="text-align:center">${primerTotal[String(d.cod_sede)]}</td><td style="text-align:center;font-weight:700">${d.total}</td><td style="text-align:center;font-weight:700;color:#16a34a">+${crec(d)}</td></tr>`))
+    topCrec.forEach(d => parts.push(`<tr><td>${esc(corto(d.sede))}</td><td style="text-align:center">${primerTotal[String(d.cod_sede)]}</td><td style="text-align:center;font-weight:700">${d.total}</td><td style="text-align:center;font-weight:700;color:#0B7A53">+${crec(d)}</td></tr>`))
     parts.push('</table>')
   }
   if (bajo.length) {
@@ -346,13 +354,14 @@ function generarPDFComparacion(sedesSeleccionadas, campNombre, fecha, historial,
     const y = 10 + i * (BAR_H + GAP)
     const pct = d.pct
     const bW = Math.max(2, Math.round((pct / 100) * BAR_MAX))
-    const col = { ok: '#0F8A5F', prog: '#C98A0B', cero: '#C8102E' }[estadoSede(d)]
+    const est = ESTADOS_SEDE[estadoSede(d)]
+    const col = est.color
     let lbl = nombreCorto(d.sede)
     if (lbl.length > 26) lbl = lbl.slice(0, 25) + '...'
     return `<rect x="${LBL_W}" y="${y}" width="${BAR_MAX}" height="${BAR_H}" rx="3" fill="#f1f5f9"/>
       <rect x="${LBL_W}" y="${y}" width="${bW}" height="${BAR_H}" rx="3" fill="${col}"/>
-      <text x="${LBL_W - 6}" y="${y + BAR_H / 2 + 5}" text-anchor="end" font-size="11" font-family="Archivo, Arial" fill="#374151">${lbl}</text>
-      <text x="${LBL_W + bW + 6}" y="${y + BAR_H / 2 + 5}" font-size="11" font-family="Archivo, Arial" font-weight="700" fill="${col}">${pct}% (${d.total}/${d.objetivo})</text>`
+      <text x="${LBL_W - 6}" y="${y + BAR_H / 2 + 5}" text-anchor="end" font-size="11" font-family="Archivo, Arial" fill="#374151">${esc(lbl)}</text>
+      <text x="${LBL_W + bW + 6}" y="${y + BAR_H / 2 + 5}" font-size="11" font-family="Archivo, Arial" font-weight="700" fill="${est.texto}">${pct}% (${d.total}/${d.objetivo})</text>`
   }).join('')
   const x50 = LBL_W + Math.round(0.5 * BAR_MAX)
   svgBars += `<line x1="${x50}" y1="0" x2="${x50}" y2="${SVG_H}" stroke="#C8102E" stroke-width="1" stroke-dasharray="3,3" opacity=".6"/>
@@ -361,7 +370,7 @@ function generarPDFComparacion(sedesSeleccionadas, campNombre, fecha, historial,
 
   const filas = sedes.map(d => {
     const ps = d.pct + '%'
-    const col = { ok: '#16a34a', prog: '#d97706', cero: '#be123c' }[estadoSede(d)]
+    const col = ESTADOS_SEDE[estadoSede(d)].texto
     const estado = TEXTO_ESTADO[estadoSede(d)]
     const varTxt = d.var === null ? '—' : d.var > 0 ? '+' + d.var : d.var < 0 ? String(d.var) : 'Sin cambio'
 
@@ -399,7 +408,7 @@ function generarPDFComparacion(sedesSeleccionadas, campNombre, fecha, historial,
   sedes.forEach((d, i) => {
     const ps = d.pct + '%'
     const medalla = i === 0 ? 'Mejor cumplimiento' : ''
-    const col = { ok: '#16a34a', prog: '#d97706', cero: '#be123c' }[estadoSede(d)]
+    const col = ESTADOS_SEDE[estadoSede(d)].texto
     parts.push(`<tr><td style="text-align:center;font-weight:700">${i + 1}</td>
       <td>${esc(nombreCorto(d.sede))}</td>
       <td style="text-align:center;font-weight:700;color:${col}">${ps}</td>
@@ -460,19 +469,21 @@ export default function InformesPDF({ data, historial, campanas, campanaActiva, 
         }}>{toast}</div>
       )}
 
-      <button onClick={() => setOpen(true)} className="btn-press" style={{
+      {/* "Imprimir / PDF" (antes "Informes"): no confundir con la pestaña
+          Informe, que es el informe semanal para la jefa */}
+      <button onClick={() => setOpen(true)} className="btn-press" title="Imprimir o guardar en PDF el estado del corte, una sede, la campaña o una comparación" style={{
         height: 38, padding: '0 14px', borderRadius: 8, fontSize: 13.5, fontWeight: 700, fontFamily: F.body,
         background: '#fff', color: C.navy, border: `1px solid ${C.rule}`, cursor: 'pointer',
-        display: 'flex', alignItems: 'center', gap: 8,
+        display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap',
       }}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6 9V3h12v6" /><rect x="3" y="9" width="18" height="8" rx="2" /><path d="M6 14h12v7H6z" />
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 9V3h12v6" /><rect x="3" y="9" width="18" height="8" rx="2" /><path d="M6 14h12v7H6z" /><path d="M17.5 12h.01" />
         </svg>
-        Informes
+        Imprimir / PDF
       </button>
 
       {open && (
-        <ModalShell onClose={() => setOpen(false)} title="Informes" sub="Se abren en una pestaña nueva, listos para imprimir o guardar como PDF" maxWidth={500}>
+        <ModalShell onClose={() => setOpen(false)} title="Imprimir o guardar en PDF" sub="Se abre en una pestaña nueva, listo para imprimir o guardar como PDF" maxWidth={500}>
           <div style={{ overflow: 'auto' }}>
             <div style={{ padding: 20 }}>
               {/* Tipo de informe */}

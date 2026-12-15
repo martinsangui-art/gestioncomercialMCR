@@ -20,8 +20,11 @@ export const C = {
   navy:       '#1B2A6B', // azul de marca — acciones principales
   celeste:    '#7FB2F0',
   celesteSoft:'#E4EFFC',
-  ok:         '#0F8A5F',
-  warn:       '#C98A0B',
+  ok:         '#0B7A53', // verde: blanco encima y como texto pasa AA (5,3:1)
+  warn:       '#C98A0B', // ámbar de relleno (barras, puntos, bordes): NO para texto
+  warnText:   '#8A5D00', // ámbar para texto sobre blanco o fondo con texto blanco (5,8:1)
+  warnSoft:   '#FBF0D9', // fondo de etiqueta ámbar…
+  warnInk:    '#6B4A00', // …con este texto (7,1:1)
   danger:     '#C8102E',
 }
 

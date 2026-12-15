@@ -245,7 +245,9 @@ function doPost(e) {
     // Envío por POST (el front nuevo): el HTML del mail ya no viaja en la URL.
     // Las mismas acciones siguen por GET para el front viejo.
     if (action === 'enviar_email') {
-      if (!destinatarioPermitido(body.to)) return err('Ese destinatario no está cargado en Sedes: ' + body.to);
+      if (!destinatarioPermitido(body.to, body.cod)) return err('Ese destinatario no está cargado en esa sede: ' + body.to);
+      var problemaMail = validarMailSede_(body);
+      if (problemaMail) return err(problemaMail);
       return ok(enviarEmailMake({
         to:      body.to,
         subject: body.subject,
@@ -523,15 +525,57 @@ function enviarEmailMake(params) {
   }
 }
 
-// Solo se manda a Cele o a una dirección cargada en alguna sede (activa o
-// no): con un token robado no se puede usar la cuenta para mandar a cualquiera.
-function destinatarioPermitido(to) {
+// Solo se manda a Cele o a una dirección cargada en ESA sede (si el pedido
+// trae el código; el front viejo no lo manda y vale cualquier sede): con un
+// token robado no se puede usar la cuenta para mandar a cualquiera.
+function destinatarioPermitido(to, cod) {
   var t = String(to || '').trim().toLowerCase();
   if (!t) return false;
   if (t === EMAIL_CELE.toLowerCase()) return true;
+  var c = cod !== undefined && cod !== null && String(cod) !== '' ? normCodigo(cod) : null;
   return getSedesTodas().some(function(s) {
+    if (c !== null && normCodigo(s.cod_sede) !== c) return false;
     return String(s.email || '').split(/[,;\s]+/).some(function(a) { return a.trim().toLowerCase() === t; });
   });
+}
+
+// Límites del envío a sedes (dic 2026). Aunque alguien consiga un token, no
+// puede usar la cuenta de Cele para mandar en masa ni cualquier contenido:
+//  - asunto del "Cómo vamos" y HTML de tamaño razonable, sin scripts ni forms
+//  - tope de mails por día (propiedad MAX_ENVIOS_DIA, 150 por defecto: 37
+//    sedes con 2 o 3 direcciones y algún reenvío)
+//  - tope de 3 envíos del mismo corte a la misma dirección
+function validarMailSede_(body) {
+  var asunto = String(body.subject || '');
+  var html = String(body.html || '');
+  if (!/c[oó]mo vamos/i.test(asunto)) return 'El asunto tiene que ser el del Cómo vamos';
+  if (html.length > 100000) return 'El mail es demasiado largo';
+  if (/<\s*(script|iframe|form|object|embed)\b|javascript:/i.test(html)) return 'El mail tiene contenido no permitido';
+
+  var tz = Session.getScriptTimeZone();
+  var hoy = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var tope = Number(PropertiesService.getScriptProperties().getProperty('MAX_ENVIOS_DIA')) || 150;
+  var rows = getLogSheet().getDataRange().getValues();
+  var hdr = rows[0].map(String);
+  var iEmail = hdr.indexOf('email'), iEstado = hdr.indexOf('estado'), iCorte = hdr.indexOf('fecha_corte'), iVia = hdr.indexOf('via');
+  var to = String(body.to || '').trim().toLowerCase();
+  var corte = String(body.fecha || '').slice(0, 10);
+  var hoyN = 0, mismo = 0;
+  for (var i = rows.length - 1; i >= 1; i--) {
+    var r = rows[i];
+    var f = r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') : String(r[0]).slice(0, 10);
+    if (String(r[iEstado]) !== 'enviado' || (iVia !== -1 && r[iVia])) continue;
+    var dir = String(r[iEmail] || '').trim().toLowerCase();
+    if (dir === EMAIL_CELE.toLowerCase()) continue;
+    if (f === hoy) hoyN++;
+    if (iCorte !== -1 && corte && dir === to) {
+      var fc = r[iCorte] instanceof Date ? Utilities.formatDate(r[iCorte], tz, 'yyyy-MM-dd') : String(r[iCorte] || '').slice(0, 10);
+      if (fc === corte) mismo++;
+    }
+  }
+  if (hoyN >= tope) return 'Se llegó al tope de ' + tope + ' mails por día. Si hace falta mandar más, Martín puede subirlo (propiedad MAX_ENVIOS_DIA).';
+  if (mismo >= 3) return 'Ese corte ya salió 3 veces a ' + to + '. No se manda de nuevo.';
+  return null;
 }
 
 // ¿Ya figura en log_envios como 'enviado' este mismo mail? Misma sede, misma
@@ -965,6 +1009,18 @@ function agregarSede(body) {
   });
   h.appendRow(fila);
   SpreadsheetApp.flush();
+  // Igual que al cambiar un mail: una sede nueva con direcciones es un destino
+  // nuevo para los envíos, así que Cele se entera siempre.
+  if (body.email) {
+    try {
+      MailApp.sendEmail({
+        to: EMAIL_CELE,
+        subject: 'Cómo vamos: se agregó una sede',
+        body: 'Se agregó la sede ' + body.cod_sede + ' (' + body.sede + ') con el mail: ' + body.email +
+          '\n\nSi no fuiste vos, avisale a Martín.'
+      });
+    } catch (exAviso) { /* el aviso no frena el alta */ }
+  }
   // Si viene el objetivo de la campaña activa se carga en el mismo paso: sin
   // objetivo, la sede entra al corte con 0% y no recibe el mail.
   if (body.campana_id && Number(body.objetivo) > 0) {
@@ -1165,7 +1221,9 @@ function getSemanaActual(campanaId) {
       var:       prev !== null ? total - prev : null,
       pct:       pct,
       fecha:     ultima,
-      campana:   campanaId
+      campana:   campanaId,
+      // Año anterior a la misma fecha (null si ese corte no lo trajo)
+      anio_anterior: r.anio_anterior === '' || r.anio_anterior === undefined || r.anio_anterior === null ? null : Number(r.anio_anterior)
     };
   });
 }
@@ -1201,6 +1259,13 @@ function agregarSemana(body) {
       var pct   = obj > 0 ? Math.round(total / obj * 100) + '%' : '0%';
       return [fecha, cod, s.sede, campanaNombre, total, obj, pct];
     });
+    // Inscriptos del año anterior a la misma fecha (columna del Excel). Va en
+    // su propia columna 'anio_anterior', que se crea la primera vez.
+    var iAA = asegurarColumna(hHist, 'anio_anterior');
+    var valoresAA = sedes.map(function(s) {
+      var v = s.anio_anterior;
+      return [v === '' || v === null || v === undefined || isNaN(Number(v)) ? '' : Number(v)];
+    });
 
     // Verificar si ya existe esa fecha para esa campaña
     var hist = getHistorial(campanaId);
@@ -1230,6 +1295,7 @@ function agregarSemana(body) {
           rowsToDelete.push(i + 1); // +1 porque getValues es 0-indexed, deleteRow es 1-indexed
           var copia = allRows[i].slice(0, 7);
           copia[0] = rowFecha;
+          copia.push(allRows[i][iAA] === undefined ? '' : allRows[i][iAA]); // [7] = anio_anterior
           // Sheets lee '62%' como 0.62 — se guarda de nuevo como texto, igual que al cargar
           var tot = Number(copia[4]) || 0, ob = Number(copia[5]) || 0;
           copia[6] = ob > 0 ? Math.round(tot / ob * 100) + '%' : '0%';
@@ -1244,6 +1310,7 @@ function agregarSemana(body) {
 
     var lastRow = hHist.getLastRow();
     hHist.getRange(lastRow + 1, 1, filas.length, 7).setValues(filas);
+    hHist.getRange(lastRow + 1, iAA + 1, filas.length, 1).setValues(valoresAA);
 
     registrarDeshacer('agregar_semana',
       (reemplazar ? 'Reemplazo' : 'Carga') + ' del corte ' + fmtFechaDDMMAAAA(fecha) + ' · ' + campanaNombre,
@@ -1446,7 +1513,13 @@ function deshacerUltimo(body) {
         return f === datos.fecha && String(r[3] || '') === datos.campana_nombre;
       });
       if (datos.reemplazadas && datos.reemplazadas.length) {
-        hHist.getRange(hHist.getLastRow() + 1, 1, datos.reemplazadas.length, 7).setValues(datos.reemplazadas);
+        // Las copias nuevas traen en [7] el año anterior; las viejas, no
+        var desde = hHist.getLastRow() + 1;
+        hHist.getRange(desde, 1, datos.reemplazadas.length, 7).setValues(datos.reemplazadas.map(function(c) { return c.slice(0, 7); }));
+        if (datos.reemplazadas.some(function(c) { return c.length > 7; })) {
+          var iAAd = asegurarColumna(hHist, 'anio_anterior');
+          hHist.getRange(desde, iAAd + 1, datos.reemplazadas.length, 1).setValues(datos.reemplazadas.map(function(c) { return [c.length > 7 ? c[7] : '']; }));
+        }
       }
       seleccionar = datos.campana_id;
     }

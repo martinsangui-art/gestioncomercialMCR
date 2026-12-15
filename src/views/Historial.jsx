@@ -1,11 +1,11 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer, Legend, ReferenceLine } from 'recharts'
 import { obtenerHistorialCampana } from '../hooks/useSheets'
 import { C, F } from '../lib/theme'
-import { estadoSede, nombreCorto } from '../lib/formato'
+import { estadoSede, nombreCorto, ESTADOS_SEDE } from '../lib/formato'
 
 // Series de comparación: tonos que no se confunden con los colores de estado
-// (verde/ámbar/rojo significan "en objetivo / en progreso / sin ingresos")
+// (verde/ámbar/rojo significan "cumplió o encaminada / rezagada / sin ingresos")
 const COLORS = ['#1B2A6B', '#3E8EDE', '#0E9AA7', '#7A5AF8', '#5A6480']
 
 // % de cumplimiento por corte de un historial, ordenado por fecha e indexado
@@ -28,9 +28,17 @@ function evolucionPorSemana(hist, codSede) {
 
 // Escala de calor de un solo tono (celeste → navy) según el avance contra el
 // objetivo; las celdas en cero van en rojo claro para que salten a la vista.
+// Para que la cifra se lea siempre (AA): hasta el 69% el fondo queda claro y
+// el número va en navy; desde el 70% el fondo pega un salto a oscuro y el
+// número va en blanco. Así no hay celdas "a mitad de tono" donde ni el
+// blanco ni el navy contrastan.
+export const UMBRAL_TEXTO_BLANCO = 70
 function calor(pct, cero = false) {
   if (cero) return '#FBE3E7'
-  const t = Math.max(0, Math.min(pct, 100)) / 100
+  const p = Math.max(0, Math.min(pct, 100))
+  const t = p < UMBRAL_TEXTO_BLANCO
+    ? p / UMBRAL_TEXTO_BLANCO * 0.55
+    : 0.7 + (p - UMBRAL_TEXTO_BLANCO) / (100 - UMBRAL_TEXTO_BLANCO) * 0.3
   const a = [228, 239, 252], b = [27, 42, 107] // C.celesteSoft → C.navy
   const c = a.map((v, i) => Math.round(v + (b[i] - v) * t))
   return `rgb(${c.join(',')})`
@@ -39,6 +47,10 @@ function calor(pct, cero = false) {
 export default function Historial({ historial, data, campanas, campanaActiva, onSeleccionChange }) {
   const [tab, setTab] = useState(1)
   const [sedesComp, setSedesComp] = useState([])
+
+  // En el celular la grilla no entra: arranca mostrando el último corte (a
+  // la derecha) en vez del más viejo
+  const grillaRef = useRef(null)
 
   // TAB 3: comparar dos campañas (ej: mismo tipo de ingreso, año contra año)
   const [campA, setCampA] = useState(campanaActiva || '')
@@ -93,6 +105,11 @@ export default function Historial({ historial, data, campanas, campanaActiva, on
     const set = new Set(historial.map(r => r.fecha))
     return [...set].sort()
   }, [historial])
+
+  useLayoutEffect(() => {
+    const el = grillaRef.current
+    if (tab === 1 && el) el.scrollLeft = el.scrollWidth
+  }, [tab, fechas.length])
 
   const todasSedes = useMemo(() => {
     const map = {}
@@ -175,11 +192,11 @@ export default function Historial({ historial, data, campanas, campanaActiva, on
                   <span>Inscriptos de cada sede en cada corte. El color es el avance contra su objetivo.</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', fontFamily: F.mono, fontSize: 11 }}>
                     <span style={{ width: 12, height: 12, borderRadius: 3, background: calor(0, true) }} /> en cero
-                    <span style={{ width: 90, height: 12, borderRadius: 3, marginLeft: 8, background: `linear-gradient(90deg, ${calor(1)}, ${calor(50)}, ${calor(100)})` }} />
+                    <span style={{ width: 90, height: 12, borderRadius: 3, marginLeft: 8, background: `linear-gradient(90deg, ${calor(1)}, ${calor(69)} 69%, ${calor(70)} 70%, ${calor(100)})` }} />
                     0 → 100%+
                   </span>
                 </div>
-                <div style={{ overflowX: 'auto' }}>
+                <div ref={grillaRef} style={{ overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 3, fontSize: 12.5, padding: '4px 8px 8px' }}>
                     <thead>
                       <tr>
@@ -219,7 +236,7 @@ export default function Historial({ historial, data, campanas, campanaActiva, on
                               if (v === null) return <td key={i} style={{ textAlign: 'center', color: C.rule, fontFamily: F.mono }}>—</td>
                               const ob = entry.obj[fechas[i]] || curr?.objetivo || 0
                               const pct = ob > 0 ? Math.round(v / ob * 100) : 0
-                              const fuerte = v > 0 && pct >= 55
+                              const fuerte = v > 0 && pct >= UMBRAL_TEXTO_BLANCO
                               return (
                                 <td key={i} title={`${fechas[i].slice(8, 10)}/${fechas[i].slice(5, 7)}: ${v} de ${ob} (${pct}%)`} style={{
                                   minWidth: 40, height: 30, padding: '0 6px', textAlign: 'center', borderRadius: 5,
@@ -312,7 +329,7 @@ export default function Historial({ historial, data, campanas, campanaActiva, on
                         const d = data.find(x => String(x.cod_sede) === String(cod))
                         if (!d) return null
                         const pct = d.pct || 0
-                        const col = { ok: C.ok, prog: C.warn, cero: C.danger }[estadoSede(d)]
+                        const col = ESTADOS_SEDE[estadoSede(d)].texto
                         const diff = d.var
                         return (
                           <tr key={cod} style={{ borderBottom: `1px solid ${C.ruleSoft}` }}>
