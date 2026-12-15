@@ -1840,6 +1840,9 @@ function probarFiltroMake() {
 var HOJA_INFORMES = 'informes_cerrados';
 var PARTE_INFORME = 45000;
 var MAX_PARTES_INFORME = 8;
+// Cada parte va con esta marca adelante: si una parte empezara con ' Sheets se
+// comería el apóstrofo y el JSON no se podría volver a leer.
+var MARCA_PARTE = '~';
 
 function getHojaInformes_() {
   var h = SS.getSheetByName(HOJA_INFORMES);
@@ -1872,12 +1875,15 @@ function validarSemanaInforme_(campana, lunes) {
 
 function getInformeEstado(campana, lunes) {
   validarSemanaInforme_(campana, lunes);
-  var h = getHojaInformes_();
+  // Leer no crea la hoja (crearla sin candado choca con dos lecturas a la vez)
+  var h = SS.getSheetByName(HOJA_INFORMES);
+  if (!h) return { cerrado: null };
   var f = filaInforme_(h, campana, lunes);
   if (f === -1) return { cerrado: null };
   var fila = h.getRange(f, 1, 1, 4 + MAX_PARTES_INFORME).getDisplayValues()[0];
   if (!fila[2]) return { cerrado: null };
-  var json = fila.slice(4).join('');
+  // Cada parte se guardó con MARCA_PARTE adelante (ver cerrarInforme)
+  var json = fila.slice(4).map(function(p) { return p.charAt(0) === MARCA_PARTE ? p.slice(1) : p; }).join('');
   var contenido = null;
   try { contenido = json ? JSON.parse(json) : null; } catch (e) { contenido = null; }
   return { cerrado: fila[2], contenido: contenido };
@@ -1888,7 +1894,14 @@ function cerrarInforme(body) {
   var json = typeof body.contenido === 'string' ? body.contenido : JSON.stringify(body.contenido || null);
   // Se guarda texto plano: sin fórmulas ni nada que Sheets interprete
   var partes = [];
-  for (var i = 0; i < json.length; i += PARTE_INFORME) partes.push(json.slice(i, i + PARTE_INFORME));
+  for (var i = 0; i < json.length; ) {
+    var fin = Math.min(i + PARTE_INFORME, json.length);
+    // No partir un emoji (par sustituto UTF-16) entre dos celdas
+    var c = json.charCodeAt(fin - 1);
+    if (fin < json.length && c >= 0xD800 && c <= 0xDBFF) fin--;
+    partes.push(MARCA_PARTE + json.slice(i, fin));
+    i = fin;
+  }
   if (partes.length > MAX_PARTES_INFORME) throw new Error('El informe es demasiado grande para guardarlo');
   while (partes.length < MAX_PARTES_INFORME) partes.push('');
   var cerrado = new Date().toISOString();

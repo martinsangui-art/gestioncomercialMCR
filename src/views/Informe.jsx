@@ -444,8 +444,12 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
     actualizarEstado({ descargado: { tipo: 'pdf', fecha: new Date().toISOString() } })
   }
 
+  // Sin la bitácora cargada no se cierra: se guardaría una foto sin anotaciones
+  const bitacoraLista = !!foto || (!cargando && !error && !!bitacora && !bitacora.notasFallaron)
   const cerrarInforme = async () => {
-    if (guardandoCierre) return
+    if (guardandoCierre || !bitacoraLista) return
+    // Si mientras guarda se cambia de semana, la respuesta no se aplica a la otra
+    const pedida = lunes
     const contenido = {
       v: 1, items, textos, origen, revisar,
       corteFecha: corte.fecha, corteDeEstaSemana: corte.deEstaSemana,
@@ -454,6 +458,7 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
     setGuardandoCierre(true)
     try {
       const r = await cerrarInformeNube(campanaActiva, semana.lunes, JSON.stringify(contenido))
+      if (vigente.current !== pedida) return
       setNube({ cerrado: r.cerrado, contenido })
       actualizarEstado({ cerrado: r.cerrado })
       setConfirmarCierre(false)
@@ -461,18 +466,23 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
         ? `Informe cerrado y guardado en la planilla. El lunes ${ddmm(sumarDias(lunes, 7))} arranca uno nuevo, desde Anotaciones.`
         : 'Informe cerrado y guardado en la planilla: lo ves igual desde la compu o el celular, y lo podés volver a bajar cuando quieras.' })
     } catch (e) {
+      if (vigente.current !== pedida) return
       setConfirmarCierre(false)
       setMensaje({ tono: 'error', texto: `No se pudo cerrar el informe: ${e.message}. Probá de nuevo en un rato; no se perdió nada.` })
     } finally { setGuardandoCierre(false) }
   }
   const pedirReabrir = (donde) => setConf({ tipo: 'reabrir', donde, ok: reabrir })
   const reabrir = async () => {
+    const pedida = lunes
     try {
       await reabrirInformeNube(campanaActiva, semana.lunes)
     } catch (e) {
-      setMensaje({ tono: 'error', texto: `No se pudo reabrir: ${e.message}` }); return
+      if (vigente.current === pedida) setMensaje({ tono: 'error', texto: `No se pudo reabrir: ${e.message}` })
+      return
     }
-    // La redacción de la foto pasa a ser el punto de partida (también en otro dispositivo)
+    // La redacción de la foto pasa a ser el punto de partida (también en otro
+    // dispositivo). Usa la clave y la foto de la semana reabierta, así que se
+    // guarda aunque mientras tanto se haya pasado a otra semana.
     if (foto) {
       const porItem = {}
       ;(foto.items || []).forEach(it => {
@@ -482,6 +492,7 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
       })
       if (Object.keys(porItem).length) guardar(clave, { porItem, guardado: new Date().toISOString() })
     }
+    if (vigente.current !== pedida) return
     setNube({ cerrado: null, contenido: null })
     actualizarEstado({ cerrado: null })
     cargar()
@@ -510,12 +521,12 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
       <section ref={refArriba} aria-label="Semana del informe" style={{ ...panel({ padding: 0 }), overflow: 'hidden', scrollMarginTop: 80 }}>
         <div style={{ padding: isMobile ? '14px 14px 12px' : '16px 20px', display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 18, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: isMobile ? '1 1 100%' : '0 0 auto' }}>
-            <button aria-label="Semana anterior" onClick={() => setLunes(sumarDias(lunes, -7))} disabled={ocupado} className="btn-press" style={flecha(isMobile)}>‹</button>
+            <button aria-label="Semana anterior" onClick={() => setLunes(sumarDias(lunes, -7))} disabled={ocupado || guardandoCierre} className="btn-press" style={flecha(isMobile)}>‹</button>
             <div style={{ minWidth: isMobile ? 0 : 270, flex: isMobile ? 1 : '0 0 auto', textAlign: 'center' }}>
               <div style={{ ...rotulo, color: C.navy }}>{lunes === lunesHoy ? 'Esta semana' : 'Semana'}</div>
               <div style={{ fontSize: isMobile ? 16 : 18, fontWeight: 800, fontStretch: '108%', color: C.ink, lineHeight: 1.25 }}>{etiquetaSemana(semana)}</div>
             </div>
-            <button aria-label="Semana siguiente" onClick={() => setLunes(sumarDias(lunes, 7))} disabled={lunes >= lunesHoy || ocupado} className="btn-press" style={{ ...flecha(isMobile), opacity: lunes >= lunesHoy ? 0.3 : 1 }}>›</button>
+            <button aria-label="Semana siguiente" onClick={() => setLunes(sumarDias(lunes, 7))} disabled={lunes >= lunesHoy || ocupado || guardandoCierre} className="btn-press" style={{ ...flecha(isMobile), opacity: lunes >= lunesHoy ? 0.3 : 1 }}>›</button>
           </div>
 
           {tabla && (
@@ -833,7 +844,7 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
             </>
           ) : (
             <>
-              <Boton tono="peligro" onClick={() => setConfirmarCierre(true)} disabled={!informe || ocupado} ancho icono={<Icono.candado />}>Cerrar informe</Boton>
+              <Boton tono="peligro" onClick={() => setConfirmarCierre(true)} disabled={!informe || ocupado || !bitacoraLista} ancho icono={<Icono.candado />}>Cerrar informe</Boton>
               <p style={{ margin: 0, fontSize: 12.5, color: C.inkSoft, lineHeight: 1.45 }}>Cuando ya lo mandaste: queda cerrado y guardado en la planilla, y la semana que viene arranca de cero.</p>
             </>
           )}
