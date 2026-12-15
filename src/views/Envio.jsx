@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect } from 'react'
+import { useIsMobile } from '../hooks/useIsMobile'
 import { obtenerLogEnvios, onAuthExpired, obtenerConfig, guardarConfig, confirmarEnvioLote } from '../hooks/useSheets'
 import { C, F, panel, cifra } from '../lib/theme'
 import ModalShell from '../components/ModalShell'
 import Casillero from '../components/Casillero'
-import { fmtFecha, fmtCorto, hoyIso, nombreCorto, estadoSede } from '../lib/formato'
+import { fmtFecha, fmtCorto, hoyIso, nombreCorto, estadoSede, ESTADOS_SEDE } from '../lib/formato'
 // HTML del mail, destinos, armado de la tanda, cotejo y agrupado del registro:
 // funciones puras en lib/envio.js (probadas en scripts/probar-envio.mjs)
 import {
-  esc, DEFAULT_TEMPLATE, buildEmailHTML, agruparRegistro, sinObjetivo, esPorFuera,
+  esc, DEFAULT_TEMPLATE, buildEmailHTML, agruparRegistro, sinObjetivo, esPorFuera, normalizarPlantilla,
   destinosDe as destinosSegun, yaRecibieron as yaRecibieronSegun,
 } from '../lib/envio'
 
@@ -15,7 +16,7 @@ const BORRADOR_KEY = 'ucasal_borrador_semana'
 
 const getEstado = estadoSede
 function estadoColor(est) {
-  return { ok: C.ok, prog: C.warn, cero: C.danger }[est]
+  return ESTADOS_SEDE[est].color
 }
 
 // Convierte **texto** a <strong>texto</strong> — la única marca que alguien
@@ -26,8 +27,10 @@ const htmlStrongToMd = (s) => s.replace(/<strong>([\s\S]*?)<\/strong>/g, '**$1**
 
 const CAMPOS_PLANTILLA_DEFAULT = {
   intro: 'Enviamos el resultado del **cómo vamos** al {{fecha}}',
-  cierre: 'Quedamos a disposición para cualquier consulta o duda que puedas tener.',
-  despedida: 'Feliz fin de semana.\nSaludos!',
+  cierre: 'Quedamos a disposición por cualquier consulta.',
+  // {{despedida}}: «¡Feliz fin de semana!» si el mail sale jueves o viernes,
+  // «Saludos cordiales.» los otros días
+  despedida: '{{despedida}}',
 }
 
 // Arma el HTML final a partir de 3 campos de texto plano — quien edita el
@@ -69,10 +72,10 @@ const linkBtnStyle = { fontSize: 11, color: C.inkSoft, fontFamily: F.body, backg
 // con esa forma (editado antes a mano en modo avanzado), abre directo en
 // avanzado para no pisar nada.
 function EditorPlantillaModal({ template, sedeEjemplo, campNombre, onClose, onGuardado }) {
-  const camposIniciales = parseTemplateToFields(template)
+  const camposIniciales = parseTemplateToFields(normalizarPlantilla(template))
   const [modo, setModo] = useState(camposIniciales ? 'simple' : 'avanzado')
   const [campos, setCampos] = useState(camposIniciales || CAMPOS_PLANTILLA_DEFAULT)
-  const [texto, setTexto] = useState(template)
+  const [texto, setTexto] = useState(normalizarPlantilla(template))
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)
   const textoFinal = modo === 'simple' ? buildTemplateFromFields(campos) : texto
@@ -106,7 +109,7 @@ function EditorPlantillaModal({ template, sedeEjemplo, campNombre, onClose, onGu
       title="Texto del mail semanal"
       sub={modo === 'simple'
         ? 'El saludo y la tabla con los números de cada sede se arman solos: acá se edita el resto del mensaje'
-        : <>Marcadores: <code>{'{{saludo}}'}</code> <code>{'{{fecha}}'}</code> <code>{'{{tabla}}'}</code></>}>
+        : <>Marcadores: <code>{'{{saludo}}'}</code> <code>{'{{fecha}}'}</code> <code>{'{{tabla}}'}</code> <code>{'{{despedida}}'}</code></>}>
         <div style={{ flex: 1, overflow: 'auto', display: 'flex', gap: 0 }}>
           <div style={{ flex: 1, padding: '16px 20px', borderRight: `1px solid ${C.rule}`, display: 'flex', flexDirection: 'column', gap: 16 }}>
             {modo === 'simple' ? (
@@ -122,7 +125,9 @@ function EditorPlantillaModal({ template, sedeEjemplo, campNombre, onClose, onGu
                   <textarea value={campos.cierre} onChange={e => setCampos(c => ({ ...c, cierre: e.target.value }))} rows={2} style={campoFieldStyle} />
                 </div>
                 <div>
-                  <label style={campoLabelStyle}>Despedida</label>
+                  <label style={campoLabelStyle}>
+                    Despedida <span style={{ textTransform: 'none', fontWeight: 400, letterSpacing: 0 }}>· {'{{despedida}}'} pone «¡Feliz fin de semana!» si sale jueves o viernes y «Saludos cordiales.» los otros días</span>
+                  </label>
                   <textarea value={campos.despedida} onChange={e => setCampos(c => ({ ...c, despedida: e.target.value }))} rows={2} style={campoFieldStyle} />
                 </div>
                 <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -191,6 +196,18 @@ function TooltipHelp({ text }) {
       )}
     </span>
   )
+}
+
+// Botón redondo dentro de un chip de "Enviadas" (↻ reenviar, ✕ sacar marca):
+// se ve de 20 px, pero en el celular el área que se toca es de 44 px
+const botonChip = (isMobile) => ({
+  border: 'none', background: 'transparent', color: '#0B6B49', padding: 0, flexShrink: 0,
+  width: isMobile ? 44 : 20, height: isMobile ? 44 : 20, margin: isMobile ? '-12px -12px -12px -10px' : 0,
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+})
+const circuloChip = {
+  width: 20, height: 20, borderRadius: '50%', background: 'rgba(15,138,95,0.16)', fontSize: 11, lineHeight: 1,
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
 }
 
 const btnPri = { height: 40, padding: '0 18px', borderRadius: 8, fontSize: 14, fontWeight: 800, fontFamily: F.body, background: C.navy, color: '#fff', border: 'none', cursor: 'pointer' }
@@ -291,11 +308,14 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
   const [marcarFuera, setMarcarFuera] = useState(null) // sede a marcar como enviada por fuera
   const [quitarFuera, setQuitarFuera] = useState(null) // sede a la que se le saca esa marca
   const logRef = useRef(null)
+  // En el celular los botones de cada fila miden 44 px de alto (dedo)
+  const isMobile = useIsMobile()
+  const alto = isMobile ? 44 : 30
 
   // Cargar la plantilla de email guardada (si nunca se editó, usa la de siempre)
   useEffect(() => {
     obtenerConfig()
-      .then(cfg => { if (cfg?.EMAIL_TEMPLATE) setTemplate(cfg.EMAIL_TEMPLATE) })
+      .then(cfg => { if (cfg?.EMAIL_TEMPLATE) setTemplate(normalizarPlantilla(cfg.EMAIL_TEMPLATE)) })
       .catch(() => {}) // si falla, se sigue usando DEFAULT_TEMPLATE
   }, [])
 
@@ -507,7 +527,7 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
             const sinObj = sinObjetivo(d)
             return (
               <Casillero key={d.cod_sede} compacto
-                sigla={siglas[String(d.cod_sede)]} estado="ok" encendido={ok} alerta={!ok && (sinEmail || sinObj)}
+                sigla={siglas[String(d.cod_sede)]} estado="cumplio" encendido={ok} alerta={!ok && (sinEmail || sinObj)}
                 etiqueta={`${nombreCorto(d.sede)}: ${ok ? 'mail enviado' : sinObj ? 'sin objetivo: no se envía' : sinEmail ? 'sin email cargado' : 'sin enviar'}`}
               />
             )
@@ -593,12 +613,17 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
                       <div role="checkbox" aria-checked={!!sel} tabIndex={0} aria-label={`Seleccionar ${d.sede}`}
                         onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleSel(d.cod_sede) } }}
                         onClick={() => toggleSel(d.cod_sede)} style={{
-                        width: 18, height: 18, flexShrink: 0, cursor: 'pointer', borderRadius: 5,
-                        border: `2px solid ${sel ? C.navy : C.rule}`,
-                        background: sel ? C.navy : '#fff',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        // en el celu el área que se toca es de 44 px aunque la casilla se vea de 18
+                        width: isMobile ? 44 : 18, height: isMobile ? 44 : 18, margin: isMobile ? '-13px -8px -13px -13px' : 0,
+                        flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
                       }}>
-                        {sel && <span style={{ color: '#fff', fontSize: 10, lineHeight: 1 }}>✓</span>}
+                        <span style={{
+                          width: 18, height: 18, borderRadius: 5, boxSizing: 'border-box',
+                          border: `2px solid ${sel ? C.navy : C.rule}`, background: sel ? C.navy : '#fff',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        }}>
+                          {sel && <span style={{ color: '#fff', fontSize: 10, lineHeight: 1 }}>✓</span>}
+                        </span>
                       </div>
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <span style={{ fontWeight: 700, fontSize: 13.5, color: C.ink, fontFamily: F.body }}>{d.sede}</span>
@@ -618,7 +643,7 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
                       <button
                         onClick={() => setPreviewSede(d)}
                         style={{
-                          height: 30, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 700, fontFamily: F.body,
+                          height: alto, minWidth: isMobile ? 56 : undefined, padding: '0 12px', borderRadius: 7, fontSize: isMobile ? 13.5 : 12.5, fontWeight: 700, fontFamily: F.body,
                           border: `1px solid ${C.rule}`, background: '#fff', color: C.navy,
                           cursor: 'pointer', flexShrink: 0, transition: 'all 0.15s',
                         }}
@@ -632,7 +657,7 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
                         title="Cele ya le mandó el mail por fuera de la app: marcarla como enviada sin mandar nada"
                         aria-label={`Marcar ${d.sede} como enviada por fuera de la app`}
                         style={{
-                          height: 30, padding: '0 10px', borderRadius: 7, fontSize: 12, fontWeight: 600, fontFamily: F.body,
+                          height: alto, padding: '0 10px', borderRadius: 7, fontSize: 12, fontWeight: 600, fontFamily: F.body,
                           border: `1px dashed ${C.rule}`, background: '#fff', color: C.inkSoft,
                           cursor: ocupado || !d.email ? 'not-allowed' : 'pointer', flexShrink: 0, opacity: ocupado || !d.email ? 0.5 : 1,
                         }}
@@ -660,7 +685,7 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
                   </button>
                 )}
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: isMobile ? '12px 8px' : 6 }}>
                 {enviadas.map(d => {
                   // La que salió por fuera de la app se ve "en hueco": borde
                   // punteado y fondo claro, para distinguirla en el conjunto.
@@ -678,22 +703,20 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
                     <button
                       onClick={() => setQuitarFuera(d)} disabled={ocupado}
                       title="Sacar la marca de enviado por fuera" aria-label={`Sacar la marca de enviado por fuera a ${d.sede}`}
-                      style={{ border: 'none', background: 'rgba(15,138,95,0.16)', color: '#0B6B49', borderRadius: '50%', width: 20, height: 20, fontSize: 11, lineHeight: 1, cursor: ocupado ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 0 }}
-                    >✕</button>
+                      style={{ ...botonChip(isMobile), cursor: ocupado ? 'not-allowed' : 'pointer' }}
+                    ><span style={circuloChip}>✕</span></button>
                     </>) : (
                     <button
                       onClick={() => reenviarUno(d)}
                       disabled={ocupado}
                       title="Reenviar este mail" aria-label={`Reenviar el mail a ${d.sede}`}
                       style={{
-                        border: 'none', background: 'rgba(15,138,95,0.16)', color: '#0B6B49',
-                        borderRadius: '50%', width: 20, height: 20, fontSize: 11, lineHeight: 1,
-                        cursor: sedeEnCurso === String(d.cod_sede) ? 'wait' : ocupado ? 'not-allowed' : 'pointer', display: 'flex',
-                        alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 0,
+                        ...botonChip(isMobile),
+                        cursor: sedeEnCurso === String(d.cod_sede) ? 'wait' : ocupado ? 'not-allowed' : 'pointer',
                         opacity: ocupado && sedeEnCurso !== String(d.cod_sede) ? 0.45 : 1,
                       }}
                     >
-                      {sedeEnCurso === String(d.cod_sede) ? '…' : '↻'}
+                      <span style={circuloChip}>{sedeEnCurso === String(d.cod_sede) ? '…' : '↻'}</span>
                     </button>
                     )}
                   </span>
@@ -768,7 +791,7 @@ export default function Envio({ data, copied, dirEnviadas = {}, envio, lanzarTan
                   <div style={{ fontWeight: 800, marginBottom: 4 }}>Ya hay un corte del {fmtFecha(nuevaFecha).slice(0, 5)} cargado</div>
                   <div style={{ marginBottom: 12 }}>Si seguís, estos números lo reemplazan. Si te equivocás, se vuelve atrás con “Deshacer la última carga” en Cómo vamos.</div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <button onClick={() => handleGuardar(true)} disabled={!puedeGuardarManual} className="btn-press" style={{ ...btnPri, background: C.warn, opacity: puedeGuardarManual ? 1 : 0.6 }}>
+                    <button onClick={() => handleGuardar(true)} disabled={!puedeGuardarManual} className="btn-press" style={{ ...btnPri, background: C.warnText, opacity: puedeGuardarManual ? 1 : 0.6 }}>
                       {guardando ? 'Reemplazando…' : 'Reemplazar el corte'}
                     </button>
                     <button onClick={() => setModoReemplazarSemana(false)} disabled={guardando} style={btnSec}>Cancelar</button>

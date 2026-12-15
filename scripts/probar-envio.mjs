@@ -2,8 +2,8 @@
 // Correr con:  node scripts/probar-envio.mjs
 // Sin red ni planilla: destinos de cada sede, armado de una tanda, cotejo
 // contra log_envios y HTML del mail.
-import { destinosDe, yaRecibieron, planDeTanda, registradasEnLog, porFueraEnLog, buildEmailHTML, agruparRegistro } from '../src/lib/envio.js'
-import { hoyIso } from '../src/lib/formato.js'
+import { destinosDe, yaRecibieron, planDeTanda, registradasEnLog, porFueraEnLog, buildEmailHTML, agruparRegistro, asuntoMail, despedidaPara, normalizarPlantilla, DEFAULT_TEMPLATE } from '../src/lib/envio.js'
+import { hoyIso, estadoSede, contarEstados } from '../src/lib/formato.js'
 
 let fallas = 0
 const check = (nombre, cond, detalle = '') => {
@@ -122,6 +122,44 @@ const sede = (cod, email, extra = {}) => ({
   const despues = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10)
   check('hoyIso: fecha de Buenos Aires', hoy === antes || hoy === despues, `${hoy} vs ${antes}`)
   check('hoyIso: formato yyyy-mm-dd', /^\d{4}-\d{2}-\d{2}$/.test(hoy), hoy)
+}
+
+// 7. Estados de sede: cuatro, con los cortes en 100 / 50 / 1+ / 0
+{
+  const e = (total, pct) => estadoSede({ total, pct })
+  check('estado: 100% o más es Cumplió', e(20, 100) === 'cumplio' && e(40, 200) === 'cumplio')
+  check('estado: 50% a 99% es Encaminada', e(10, 50) === 'encaminada' && e(19, 99) === 'encaminada')
+  check('estado: con inscriptos bajo el 50% es Rezagada', e(1, 5) === 'rezagada' && e(9, 49) === 'rezagada' && e(1, 0) === 'rezagada')
+  check('estado: sin inscriptos es Sin ingresos', e(0, 0) === 'cero')
+  const c = contarEstados([{ total: 0, pct: 0 }, { total: 5, pct: 25 }, { total: 10, pct: 50 }, { total: 30, pct: 150 }, { total: 20, pct: 100 }])
+  check('estado: conteo por estado', JSON.stringify(c) === '{"cumplio":2,"encaminada":1,"rezagada":1,"cero":1}', JSON.stringify(c))
+}
+
+// 8. Mail: asunto con tilde, despedida según el día, textos que concuerdan,
+//    plantillas guardadas con el texto viejo se corrigen solas
+{
+  check('asunto: "Cómo vamos — campaña — fecha"', asuntoMail('2do Ingreso 2026', '2026-10-23') === 'Cómo vamos — 2do Ingreso 2026 — 23/10/2026', asuntoMail('2do Ingreso 2026', '2026-10-23'))
+  check('despedida: jueves y viernes, fin de semana', despedidaPara('2026-12-17').includes('fin de semana') && despedidaPara('2026-12-18').includes('fin de semana'))
+  check('despedida: martes, sin fin de semana', !despedidaPara('2026-12-15').includes('fin de semana') && despedidaPara('2026-12-15').startsWith('Saludos'), despedidaPara('2026-12-15'))
+  const d = sede(90, 'x@u.ar')
+  const martes = buildEmailHTML(d, '2do Ingreso 2026', null, { hoy: '2026-12-15' })
+  const viernes = buildEmailHTML(d, '2do Ingreso 2026', null, { hoy: '2026-12-18' })
+  check('mail: el martes no dice fin de semana', !/fin de semana/i.test(martes))
+  check('mail: el viernes dice fin de semana', /fin de semana/i.test(viernes))
+  check('mail: no queda "puedas" (no concordaba con "Estimados")', !/puedas/.test(martes))
+  check('mail: no queda ningún marcador', !martes.includes('{{'))
+  const vieja = `<p>{{saludo}}:</p>
+<p style="margin-top:6px">Enviamos el resultado del <strong>cómo vamos</strong> al {{fecha}}</p>
+{{tabla}}
+<p style="margin-top:8px">Quedamos a disposición para cualquier consulta o duda que puedas tener.</p>
+<p style="margin-top:10px">Feliz fin de semana.<br>Saludos!</p>`
+  check('plantilla guardada vieja: queda igual a la nueva', normalizarPlantilla(vieja) === DEFAULT_TEMPLATE)
+  const propia = '<p>{{saludo}}:</p>{{tabla}}<p>Mi texto propio. ¡Buen finde!</p>'
+  check('plantilla propia: no se toca', normalizarPlantilla(propia) === propia)
+  check('mail: con plantilla vieja, el martes tampoco dice fin de semana', !/fin de semana/i.test(buildEmailHTML(d, 'X', vieja, { hoy: '2026-12-15' })))
+  check('mail: firma con texto alternativo corto', martes.includes('alt="María Celeste Rossi · UCASAL"'))
+  const cumplio = buildEmailHTML(sede(91, 'x@u.ar', { total: 30, pct: 150 }), 'X', null, { hoy: '2026-12-15' })
+  check('mail: frase según el estado', cumplio.includes('¡Objetivo cumplido!') && martes.includes('Faltan 15 para el objetivo'))
 }
 
 console.log(fallas ? `\n${fallas} prueba(s) fallaron` : '\nTodo OK')

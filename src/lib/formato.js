@@ -106,9 +106,38 @@ export function siglasSedes(lista) {
   return res
 }
 
-// Estado de una sede según su corte: la misma regla en toda la app
+// ── Estado de una sede según su corte: la misma regla en toda la app ───────
+// (pantallas, PDF, Excel y mail). Cuatro estados para que "verde" no mezcle
+// a una sede al 50% con una que ya pasó el objetivo:
+//   cumplio     ≥ 100%            verde pleno
+//   encaminada  50% a 99%         verde claro
+//   rezagada    con inscriptos, bajo el 50%   ámbar
+//   cero        sin inscriptos    rojo
 export function estadoSede(d) {
-  if (d.total === 0) return 'cero'
-  if (d.pct >= 50) return 'ok'
-  return 'prog'
+  if (Number(d.total) === 0) return 'cero'
+  if (d.pct >= 100) return 'cumplio'
+  if (d.pct >= 50) return 'encaminada'
+  return 'rezagada'
+}
+
+export const ORDEN_ESTADOS = ['cumplio', 'encaminada', 'rezagada', 'cero']
+
+// Textos y colores de cada estado. Acá no se importa theme.js (este archivo
+// lo usa también el mail, que se prueba en Node).
+//   color   relleno de barras, puntos y luces sobre blanco
+//   texto   el estado escrito sobre blanco (contraste AA)
+//   chipFg/chipBg  etiqueta de estado (contraste AA)
+//   luz     sobre el navy del tablero y las placas
+export const ESTADOS_SEDE = {
+  cumplio:    { label: 'Cumplió',      sub: '100% o más',      color: '#0B7A53', texto: '#0B7A53', chipFg: '#FFFFFF', chipBg: '#0B7A53', luz: '#3DD598' },
+  encaminada: { label: 'Encaminada',   sub: 'entre 50% y 99%', color: '#38A776', texto: '#0B6B49', chipFg: '#0B6B49', chipBg: '#E3F4EC', luz: '#A6E9C6' },
+  rezagada:   { label: 'Rezagada',     sub: 'entre 1% y 49%',  color: '#C98A0B', texto: '#8A5D00', chipFg: '#6B4A00', chipBg: '#FBF0D9', luz: '#F5B83D' },
+  cero:       { label: 'Sin ingresos', sub: 'todavía en cero', color: '#C8102E', texto: '#C8102E', chipFg: '#FFFFFF', chipBg: '#C8102E', luz: '#FF6B7D' },
+}
+
+// { cumplio: n, encaminada: n, rezagada: n, cero: n }
+export function contarEstados(data) {
+  const c = { cumplio: 0, encaminada: 0, rezagada: 0, cero: 0 }
+  ;(data || []).forEach(d => { c[estadoSede(d)]++ })
+  return c
 }

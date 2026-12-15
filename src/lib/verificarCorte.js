@@ -20,7 +20,9 @@ function codigoCrudo(celda) {
 
 function numeroCrudo(celda) {
   if (!celda || celda.v === undefined || celda.v === null || celda.v === '') return 0
-  if (celda.t === 'n') return celda.v
+  // Excel a veces guarda 3 como 3.0000000000000004 (resto de una fórmula):
+  // se redondea solo si la diferencia es de redondeo binario, nunca un decimal real
+  if (celda.t === 'n') return Math.abs(celda.v - Math.round(celda.v)) < 1e-9 ? Math.round(celda.v) : celda.v
   if (celda.t === 'e') return NaN
   const s = String(celda.v).trim()
   if (s === '' || s === '-' || s === '—') return 0
@@ -66,21 +68,39 @@ export function verificarCorte(arrayBuffer, XLSX, resultado, codigosRed) {
   // 2. Releer cada fila con los valores crudos de las celdas
   const red = new Set(codigosRed.map(c => String(parseInt(c, 10))))
   const suma = new Map()
+  const filasPorSede = new Map() // cod → filas del Excel (1-based) de donde salió
+  // Control contra la fila TOTALES del propio Excel: suma de TODAS las filas
+  // de sede (de la zona y del resto del país) vs el total general que trae el
+  // archivo. Es el único control que no depende de qué filas eligió el lector.
+  let sumaTodas = 0
+  let todasValidas = true
+  let filaTotales = null
   let previo = null
   for (let r = fTit + 1; r <= R.e.r; r++) {
     const nombre = cSede >= 0 ? String(celda(r, cSede)?.v ?? '').trim() : ''
     const codTxt = cCod >= 0 ? String(celda(r, cCod)?.v ?? '').trim() : ''
-    if (/total/i.test(nombre) || /total/i.test(codTxt)) { previo = null; continue }
+    if (/total/i.test(nombre) || /total/i.test(codTxt)) {
+      previo = null
+      // Total general (no subtotal): se queda con el último de la hoja
+      if (/^totales?\b|total\s+general/i.test(nombre) || /^totales?\b|total\s+general/i.test(codTxt)) {
+        const v = numeroCrudo(celda(r, cTot))
+        if (Number.isInteger(v) && v >= 0) filaTotales = { fila: r + 1, valor: v }
+      }
+      continue
+    }
     let cod = cCod >= 0 ? codigoCrudo(celda(r, cCod)) : ''
     if (!cod) { const m = nombre.match(/^(\d{1,4})\s*[-–.)]\s*\S/); if (m) cod = String(parseInt(m[1], 10)) }
     let continua = false
     if (!cod && previo && nombre && sinModalidad(nombre) === previo.base) { cod = previo.cod; continua = true }
     if (!cod) continue
     if (!continua) previo = { cod, base: sinModalidad(nombre) }
-    if (!red.has(cod)) continue
     const n = numeroCrudo(celda(r, cTot))
+    if (Number.isInteger(n) && n >= 0) sumaTodas += n
+    else todasValidas = false
+    if (!red.has(cod)) continue
     if (!Number.isInteger(n) || n < 0) { problemas.push(`Fila ${r + 1}: el valor de la sede ${cod} no es un número entero`); continue }
     suma.set(cod, (suma.get(cod) || 0) + n)
+    filasPorSede.set(cod, [...(filasPorSede.get(cod) || []), r + 1])
   }
 
   // 3. Comparar sede por sede con lo que leyó el lector
@@ -96,5 +116,20 @@ export function verificarCorte(arrayBuffer, XLSX, resultado, codigosRed) {
   const totalRelectura = [...suma.values()].reduce((a, b) => a + b, 0)
   if (totalLector !== totalRelectura) problemas.push(`Total: el lector suma ${totalLector} y la relectura ${totalRelectura}`)
 
-  return { ok: problemas.length === 0, problemas, sedes: suma.size, total: totalRelectura }
+  // Control contra TOTALES: no bloquea solo (el Excel puede venir con la
+  // fórmula del total mal armada), pero va al semáforo en rojo y hay que
+  // confirmarlo a mano.
+  const controlTotales = !filaTotales
+    ? { estado: 'sin_fila' }
+    : !todasValidas
+      ? { estado: 'no_verificable', fila: filaTotales.fila, excel: filaTotales.valor }
+      : { estado: filaTotales.valor === sumaTodas ? 'ok' : 'difiere', fila: filaTotales.fila, excel: filaTotales.valor, filas: sumaTodas }
+
+  return {
+    ok: problemas.length === 0, problemas, sedes: suma.size, total: totalRelectura,
+    porSede: Object.fromEntries(suma),
+    filasPorSede: Object.fromEntries(filasPorSede),
+    columna: XLSX.utils.encode_col(cTot), hoja: lectura.hoja,
+    controlTotales,
+  }
 }

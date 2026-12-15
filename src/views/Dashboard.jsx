@@ -6,18 +6,19 @@ import { useCountUp } from '../hooks/useCountUp'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { C, F, panel, cifra, rotulo } from '../lib/theme'
 import { hace } from '../components/FichaSede'
-import { nombreCorto as corto, estadoSede } from '../lib/formato'
+import { nombreCorto as corto, estadoSede, ESTADOS_SEDE, ORDEN_ESTADOS } from '../lib/formato'
 import { situacionCampana } from '../components/CampanaAcciones'
 import Casillero, { useAnimarTablero } from '../components/Casillero'
+import { interanual } from '../lib/interanual'
 
 function estadoColor(d) {
-  return { ok: C.ok, prog: C.warn, cero: C.danger }[estadoSede(d)]
+  return ESTADOS_SEDE[estadoSede(d)].color
 }
 
 // Colores de estado sobre el fondo navy del tablero (más luminosos que los
 // de la versión clara para que lean igual de fuerte)
 function estadoColorOscuro(d) {
-  return { ok: '#3DD598', prog: '#F5B83D', cero: '#FF6B7D' }[estadoSede(d)]
+  return ESTADOS_SEDE[estadoSede(d)].luz
 }
 
 function HeroCifra({ pct }) {
@@ -200,24 +201,23 @@ function Regla({ data, pctZona, onAbrir }) {
 function Casilleros({ data, siglas, onAbrir }) {
   const [hover, setHover] = useState(null)
   const animar = useAnimarTablero()
-  const grupos = [
-    { k: 'ok',   label: 'En objetivo',  sub: '50% o más' },
-    { k: 'prog', label: 'En progreso',  sub: 'entre 1% y 49%' },
-    { k: 'cero', label: 'Sin ingresos', sub: 'todavía en cero' },
-  ].map(g => ({ ...g, items: data.filter(d => estadoSede(d) === g.k).sort((a, b) => b.pct - a.pct) }))
+  const grupos = ORDEN_ESTADOS
+    .map(k => ({ k, ...ESTADOS_SEDE[k], items: data.filter(d => estadoSede(d) === k).sort((a, b) => b.pct - a.pct) }))
   const sumaron = data.filter(d => d.var > 0).length
   const h = hover && data.find(d => d.cod_sede === hover)
   let orden = 0
 
   return (
     <div className="animate-fadeUp" style={{ ...panel({ padding: '20px 22px 16px' }), animationDelay: '60ms' }}>
-      <div style={{ display: 'flex', gap: 30, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', gap: '22px 30px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {grupos.map(g => (
           <div key={g.k} style={{ flexGrow: Math.max(g.items.length, 4), flexBasis: 0, minWidth: `min(${Math.min(Math.max(g.items.length, 3), 8) * 68 - 6}px, 100%)` }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12 }}>
               <span style={{ ...cifra(36), color: C.ink }}>{g.items.length}</span>
               <div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: C.ink }}>{g.label}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: C.ink, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: g.luz, boxShadow: '0 0 0 2px #0E1733' }} />{g.label}
+                </div>
                 <div style={{ fontSize: 12, color: C.inkSoft }}>{g.sub}</div>
               </div>
             </div>
@@ -250,9 +250,9 @@ function Casilleros({ data, siglas, onAbrir }) {
         ) : (
           <>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#3DD598', boxShadow: '0 0 0 2px #0E1733' }} />
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#F5B83D', boxShadow: '0 0 0 2px #0E1733' }} />
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#FF6B7D', boxShadow: '0 0 0 2px #0E1733' }} />
+              {ORDEN_ESTADOS.map(k => (
+                <span key={k} style={{ width: 7, height: 7, borderRadius: '50%', background: ESTADOS_SEDE[k].luz, boxShadow: '0 0 0 2px #0E1733' }} />
+              ))}
               estado
             </span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -361,6 +361,7 @@ export default function Dashboard({ data, stats, historial, campanas, campanaAct
 
   // Proyección lineal: con el ritmo de ingreso desde el primer corte, ¿a qué
   // % se llegaría para la fecha de fin? Solo tiene sentido antes del fin.
+  const vsAnterior = useMemo(() => interanual(data), [data])
   const proyeccion = useMemo(() => {
     if (!camp?.fin || !activa || vencida || !stats.totalObj) return null
     const fechas = [...new Set(historial.map(r => r.fecha))].sort()
@@ -413,6 +414,13 @@ export default function Dashboard({ data, stats, historial, campanas, campanaAct
           <div style={{ fontSize: 14.5, color: 'rgba(255,255,255,0.88)', marginTop: 12 }}>
             <strong style={{ fontFamily: F.mono }}>{stats.totalIng}</strong> de <strong style={{ fontFamily: F.mono }}>{stats.totalObj}</strong> inscriptos
           </div>
+          {vsAnterior && (
+            <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.62)', marginTop: 6 }} title={vsAnterior.sedes < vsAnterior.total ? `Compara las ${vsAnterior.sedes} sedes que traen el dato del año anterior` : undefined}>
+              El año pasado a esta fecha: <strong style={{ fontFamily: F.mono, color: 'rgba(255,255,255,0.88)' }}>{vsAnterior.anterior.toLocaleString('es-AR')}</strong>
+              {vsAnterior.pct !== null && <> · <strong style={{ fontFamily: F.mono, color: vsAnterior.dif >= 0 ? '#5FD3A5' : '#FF8A9B' }}>{vsAnterior.dif >= 0 ? '+' : ''}{vsAnterior.pct}%</strong></>}
+              {vsAnterior.sedes < vsAnterior.total && <span> ({vsAnterior.sedes} de {vsAnterior.total} sedes)</span>}
+            </div>
+          )}
           {proyeccion && (
             <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.62)', marginTop: 6 }}>
               Al ritmo actual llega al <strong style={{ color: C.celeste, fontFamily: F.mono }}>{proyeccion.pctProyectado}%</strong> para el fin de la campaña
@@ -493,7 +501,7 @@ export default function Dashboard({ data, stats, historial, campanas, campanaAct
         <TituloPanel titulo="Cumplimiento por sede" sub="De mayor a menor, con marcas en el 50% y en el 100% del objetivo. Tocá una sede para ver su ficha."
           derecha={
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              {[[C.ok, '50% o más'], [C.warn, 'En progreso'], [C.danger, 'Sin ingresos']].map(([c, l]) => (
+              {ORDEN_ESTADOS.map(k => [ESTADOS_SEDE[k].color, ESTADOS_SEDE[k].label]).map(([c, l]) => (
                 <span key={l} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.inkSoft, whiteSpace: 'nowrap' }}>
                   <span style={{ width: 10, height: 10, borderRadius: 3, background: c }} />{l}
                 </span>

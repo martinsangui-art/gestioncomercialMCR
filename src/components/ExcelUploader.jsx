@@ -5,6 +5,8 @@ import { cargarXLSX } from '../lib/xlsxLoader'
 import { parseCorte, normCod } from '../lib/parserCorte'
 import { obtenerObjetivos } from '../hooks/useSheets'
 import { verificarCorte } from '../lib/verificarCorte'
+import { detectarAnomalias } from '../lib/anomalias'
+import { armarComprobante, guardarComprobante } from './ComprobanteCorte'
 
 // El lector del Excel vive en lib/parserCorte.js (función pura, con pruebas
 // en scripts/probar-parser.mjs). Acepta el Excel recortado de siempre o el
@@ -67,7 +69,7 @@ const MAX_CHIPS = 14
 const btnPrimario = { height: 44, padding: '0 20px', borderRadius: 10, border: 'none', cursor: 'pointer', background: C.navy, color: '#fff', fontSize: 14.5, fontWeight: 800, fontFamily: F.body }
 const btnSecundario = { height: 44, padding: '0 16px', borderRadius: 10, border: `1px solid ${C.rule}`, cursor: 'pointer', background: '#fff', color: C.ink, fontSize: 14, fontWeight: 600, fontFamily: F.body }
 
-export default function ExcelUploader({ data, historial = [], onUpload, onGuardado, campanas, campanaActiva, sedesConocidas = [], abierto, onAbierto }) {
+export default function ExcelUploader({ data, historial = [], onUpload, onGuardado, onComprobante, campanas, campanaActiva, sedesConocidas = [], abierto, onAbierto }) {
   const [dragging, setDragging] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -84,6 +86,7 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
   const [fechaElegida, setFechaElegida] = useState(null) // cuando era ambigua o no venía en el Excel
   const [confirmoAvisos, setConfirmoAvisos] = useState(false) // "revisé y quiero guardar igual"
   const [falloRelectura, setFalloRelectura] = useState(null) // la planilla guardó algo distinto a lo mandado
+  const [rojosOk, setRojosOk] = useState(() => new Set()) // anomalías rojas confirmadas una por una
   const inputRef = useRef(null)
 
   const camp = campanas?.find(c => c.id === campanaActiva)
@@ -105,6 +108,7 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
     setFechaElegida(null)
     setConfirmoAvisos(false)
     setFalloRelectura(null)
+    setRojosOk(new Set())
     // Los objetivos de la campaña, para avisar qué sedes entran sin objetivo
     // (null = no se pudieron leer)
     const pedidoObjetivos = obtenerObjetivos(campanaActiva)
@@ -167,6 +171,13 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
   const yaExiste = !!fechaFinal && fechasCargadas.has(fechaFinal)
   const reemplaza = yaExiste || modoReemplazar
 
+  // Semáforo: anomalías del Excel nuevo contra la historia de la campaña
+  const anomaliasPara = (fecha) => (!preview || !chequeo) ? [] : detectarAnomalias({
+    nuevas: chequeo.validas.map(f => ({ cod: f.cod, sede: f.sede, total: f.total })),
+    historial, fecha, campana: camp, control: preview.verificacion?.controlTotales,
+    nombre: (x) => nombreCorto(x.sede),
+  })
+
   // ── Reglas de guardado ───────────────────────────────────────────────────
   // Bloqueos: no hay forma de guardar (hay que corregir el Excel o la fecha).
   // Confirmaciones: situaciones que pueden ser legítimas pero casi siempre son
@@ -184,22 +195,36 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
     const anterior = fecha && fechaActual && fecha < fechaActual
     if (chequeo.bajaron.length && !anterior) confirmar.push(`${chequeo.bajaron.length} ${chequeo.bajaron.length === 1 ? 'sede bajó' : 'sedes bajaron'}`)
     if (anterior && !fechasCargadas.has(fecha)) confirmar.push('es un corte anterior al último')
+    // Reemplazar un corte ya cargado nunca va con un solo clic
+    if (fecha && fechasCargadas.has(fecha)) confirmar.push(`ya hay un corte del ${fmtCorto(fecha)}: se reemplaza`)
     if (chequeo.sinObjetivo.length) confirmar.push(`${chequeo.sinObjetivo.length} sin objetivo`)
     if (m.otraColumnaTotal) confirmar.push('hay otra columna de total')
     if (!preview.objetivos) confirmar.push('no se pudieron leer los objetivos')
-    return { bloqueos, confirmar }
+    const anomalias = anomaliasPara(fecha)
+    anomalias.filter(a => a.nivel === 'ambar').forEach(a => confirmar.push(a.titulo.charAt(0).toLowerCase() + a.titulo.slice(1)))
+    // Las rojas no van en la casilla general: cada una se confirma por separado
+    const rojosPendientes = anomalias.filter(a => a.nivel === 'rojo' && !rojosOk.has(a.id))
+    return { bloqueos, confirmar, anomalias, rojosPendientes }
   }
 
   const confirmarCarga = async (fechaOverride) => {
     const fechaFinal = fechaOverride || fechaFinalEstado
     if (!preview || !fechaFinal) return
-    const { bloqueos, confirmar } = reglas(fechaFinal)
-    if (bloqueos.length || (confirmar.length && !confirmoAvisos)) return
+    const { bloqueos, confirmar, rojosPendientes } = reglas(fechaFinal)
+    if (bloqueos.length || rojosPendientes.length || (confirmar.length && !confirmoAvisos)) return
     setConfirmando(true)
     setError(null)
     try {
       const reemplazar = reemplaza || fechasCargadas.has(fechaFinal)
       const res = await onUpload(preview.sedes, preview.fileName, reemplazar, fechaFinal)
+      // Comprobante: Excel → planilla releída, sede por sede
+      const comp = armarComprobante({
+        fecha: fechaFinal, archivo: preview.fileName, campana: camp?.nombre,
+        verificacionExcel: preview.verificacion, filas: chequeo.validas,
+        objetivosApp: preview.objetivos, releida: res?.verificacion,
+      })
+      guardarComprobante(comp)
+      onComprobante?.(comp)
       if (res?.verificacion && !res.verificacion.ok) {
         // Se guardó, pero lo que quedó en la planilla no es lo que se mandó
         setFalloRelectura({ fecha: fechaFinal, diferencias: res.verificacion.diferencias })
@@ -227,7 +252,7 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
     handleFile(e.dataTransfer.files[0])
   }
 
-  const cancelarPreview = () => { setPreview(null); setModoReemplazar(false); setError(null); setFalloRelectura(null); setConfirmoAvisos(false); if (inputRef.current) inputRef.current.value = '' }
+  const cancelarPreview = () => { setRojosOk(new Set()); setPreview(null); setModoReemplazar(false); setError(null); setFalloRelectura(null); setConfirmoAvisos(false); if (inputRef.current) inputRef.current.value = '' }
 
   const marco = { background: '#fff', border: `1px solid ${C.rule}`, borderRadius: 14, overflow: 'hidden', marginBottom: 18, fontFamily: F.body }
 
@@ -235,8 +260,11 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
   if (preview && chequeo) {
     const m = preview.meta
     const ambiguaSinElegir = m.fechaCorte && m.fechaAmbigua && !fechaElegida
-    const { bloqueos, confirmar } = reglas(fechaFinal)
-    const puedeGuardar = !!fechaFinal && !bloqueos.length && (!confirmar.length || confirmoAvisos) && !confirmando && !falloRelectura
+    const { bloqueos, confirmar, anomalias, rojosPendientes } = reglas(fechaFinal)
+    const puedeGuardar = !!fechaFinal && !bloqueos.length && !rojosPendientes.length && (!confirmar.length || confirmoAvisos) && !confirmando && !falloRelectura
+    const rojas = anomalias.filter(a => a.nivel === 'rojo')
+    const ambar = anomalias.filter(a => a.nivel === 'ambar')
+    const ctl = preview.verificacion?.controlTotales
     const anteriorAlUltimo = fechaFinal && fechaActual && fechaFinal < fechaActual
 
     return (
@@ -284,7 +312,33 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
           <div style={{ fontSize: 12.5, color: C.inkSoft, lineHeight: 1.5 }}>
             Leído de la hoja “{m.hoja}”, columna <strong style={{ fontFamily: F.mono, color: C.ink }}>{m.letraColumna}</strong> ({m.columnaTotal}), títulos en la fila {m.filaTitulos}.
             {preview.verificacion?.ok && <> <span style={{ color: C.ok, fontWeight: 700 }}>Doble lectura OK</span>: {preview.verificacion.sedes} sedes y {preview.verificacion.total} inscriptos coinciden por los dos caminos.</>}
+            {ctl?.estado === 'ok' && <> <span style={{ color: C.ok, fontWeight: 700 }}>Control contra el Excel OK</span>: la fila TOTALES (fila {ctl.fila}) dice {ctl.excel.toLocaleString('es-AR')} y la suma de todas sus sedes da lo mismo.</>}
           </div>
+
+          {/* Semáforo: lo que hay que mirar sí o sí, arriba de todo */}
+          {fechaFinal && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} aria-label="Semáforo de la carga">
+              {[[rojas.length, C.crimson, '#FDF1F3', '#8E0C22', 'para mirar sí o sí'], [ambar.length, C.warn, '#FBF3E2', '#6B4A00', 'raro pero posible'], [null, C.ok, '#E9F6F0', '#0B5E41', 'todo lo demás, normal']].map(([n, borde, fondo, texto, rot]) => (
+                <span key={rot} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 12px', borderRadius: 20, background: fondo, color: texto, fontSize: 13, fontWeight: 700, border: `1px solid ${borde}44` }}>
+                  <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: '50%', background: borde }} />
+                  {n === null ? '' : `${n} `}{rot}
+                </span>
+              ))}
+            </div>
+          )}
+          {rojas.map(a => (
+            <AvisoCarga key={a.id} tono="bloquea" titulo={a.titulo} chips={a.items}>
+              {a.detalle}
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontWeight: 700, cursor: 'pointer' }}>
+                <input type="checkbox" checked={rojosOk.has(a.id)} style={{ width: 20, height: 20 }}
+                  onChange={e => setRojosOk(prev => { const n = new Set(prev); e.target.checked ? n.add(a.id) : n.delete(a.id); return n })} />
+                Lo revisé en el Excel y está bien
+              </label>
+            </AvisoCarga>
+          ))}
+          {ambar.map(a => (
+            <AvisoCarga key={a.id} tono="revisar" titulo={a.titulo} chips={a.items}>{a.detalle}</AvisoCarga>
+          ))}
 
           {falloRelectura && (
             <AvisoCarga tono="bloquea" titulo={`Atención: el corte del ${fmtCorto(falloRelectura.fecha)} se guardó, pero la planilla no quedó igual a lo que se mandó`}
@@ -304,8 +358,8 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
               El Excel dice “{m.columnaTotal}”, que se puede leer de dos formas. Tocá la correcta y el corte se guarda con esa fecha:
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                 {[m.fechaCorte, invertirDiaMes(m.fechaCorte)].map(op => (
-                  <button key={op} disabled={confirmando} onClick={() => { setFechaElegida(op); const r = reglas(op); if (!r.bloqueos.length && (!r.confirmar.length || confirmoAvisos)) confirmarCarga(op) }} style={{ ...btnSecundario, height: 38, borderColor: C.crimson, color: '#8E0C22', fontWeight: 800 }}>
-                    {reglas(op).bloqueos.length || (reglas(op).confirmar.length && !confirmoAvisos) ? `Es el ${fechaEnPalabras(op)}` : `Guardar como ${fechaEnPalabras(op)}`}
+                  <button key={op} disabled={confirmando} onClick={() => { setFechaElegida(op); const r = reglas(op); if (!r.bloqueos.length && !r.rojosPendientes.length && (!r.confirmar.length || confirmoAvisos)) confirmarCarga(op) }} style={{ ...btnSecundario, height: 38, borderColor: C.crimson, color: '#8E0C22', fontWeight: 800 }}>
+                    {reglas(op).bloqueos.length || reglas(op).rojosPendientes.length || (reglas(op).confirmar.length && !confirmoAvisos) ? `Es el ${fechaEnPalabras(op)}` : `Guardar como ${fechaEnPalabras(op)}`}
                   </button>
                 ))}
               </div>
@@ -419,13 +473,14 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button onClick={() => confirmarCarga()} disabled={!puedeGuardar} className="btn-press" style={{
-              ...btnPrimario, background: reemplaza ? C.warn : C.navy,
+              ...btnPrimario, background: reemplaza ? C.warnText : C.navy,
               opacity: puedeGuardar ? 1 : 0.45, cursor: puedeGuardar ? 'pointer' : 'not-allowed',
             }}>
               {confirmando ? 'Guardando y verificando…'
                 : falloRelectura ? 'Guardado con diferencias'
                 : bloqueos.length ? 'No se puede guardar'
                 : !fechaFinal ? 'Elegí la fecha para guardar'
+                : rojosPendientes.length ? (rojosPendientes.length === 1 ? 'Confirmá el aviso en rojo' : `Confirmá los ${rojosPendientes.length} avisos en rojo`)
                 : confirmar.length && !confirmoAvisos ? 'Confirmá los avisos para guardar'
                 : reemplaza ? `Reemplazar el corte del ${fmtCorto(fechaFinal)}`
                 : `Guardar el corte del ${fmtCorto(fechaFinal)}`}

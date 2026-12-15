@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { direccionesDe, hoyIso, fmtFecha, EMAIL_RE } from '../lib/formato'
-import { buildEmailHTML, destinosDe, yaRecibieron, planDeTanda, registradasEnLog, porFueraEnLog, sinObjetivo } from '../lib/envio'
+import { buildEmailHTML, destinosDe, yaRecibieron, planDeTanda, registradasEnLog, porFueraEnLog, sinObjetivo, asuntoMail } from '../lib/envio'
 import { normCod } from '../lib/parserCorte'
 
 // Modo demo (solo en `npm run dev`, abriendo con ?demo): datos inventados y
@@ -95,6 +95,7 @@ async function post(body, timeoutMs = TIMEOUT_POST_MS) {
   if (DEMO && body.action === 'redactar_informe') return import('../dev/demoData').then(m => m.demoRedactar(body))
   if (DEMO && body.action === 'interpretar_notas') return import('../dev/demoData').then(m => m.demoInterpretar(body))
   if (DEMO && body.action === 'agregar_bitacora') return Promise.resolve({ agregadas: body.filas.length })
+  if (DEMO && body.action === 'agregar_semana') return import('../dev/demoData').then(m => m.demoAgregarSemana(body))
   if (DEMO) throw new Error('Modo demo: no se guardan cambios')
   const segs = Math.round(timeoutMs / 1000)
   const ctrl = new AbortController()
@@ -275,6 +276,9 @@ export function useSheets() {
       if (fecha && camp) {
         jsonp('log_envios', { limite: 500 })
           .then(log => {
+            // Si mientras viajaba se cambió de campaña, este log ya no
+            // corresponde: no marcar como enviadas sedes de otra campaña.
+            if (pedido !== pedidoActual.current) return
             // r.fecha es el día de ENVÍO; `fecha` es el del corte. Cuenta todo
             // lo mandado desde el corte en adelante (antes exigía el mismo día
             // y un corte mandado otro día quedaba todo como pendiente).
@@ -548,7 +552,7 @@ export function useSheets() {
         try {
           const htmlRich = buildEmailHTML(d, campNom, template)
           const { salieron, duplicadas } = await mandarA(d, dirs, {
-            html: htmlRich, subject: 'Como Vamos — ' + campNom + ' — ' + fmtFecha(d.fecha || fechaRef),
+            html: htmlRich, subject: asuntoMail(campNom, d.fecha || fechaRef),
             fecha: d.fecha || fechaRef, campNom, reenvio: esReenvio,
           })
           // Las que Apps Script ya tenía registradas para este corte no se
@@ -608,7 +612,7 @@ export function useSheets() {
     try {
       const fecha = d.fecha || hoyIso()
       const dirs = destinosDe(d, dirEnviadasRef.current)
-      const { salieron, duplicadas } = await mandarA(d, dirs, { html: buildEmailHTML(d, campNom, template), subject: 'Como Vamos — ' + campNom + ' — ' + fmtFecha(fecha), fecha, campNom, reenvio: esReenvio })
+      const { salieron, duplicadas } = await mandarA(d, dirs, { html: buildEmailHTML(d, campNom, template), subject: asuntoMail(campNom, fecha), fecha, campNom, reenvio: esReenvio })
       if (duplicadas.length) addLogEnvio(`• ${d.sede}: ya había salido a ${duplicadas.join(', ')}`, 'info')
       const nuevas = salieron.filter(a => !duplicadas.includes(a))
       // Resumen a Cele de este envío individual (si salió algo)
@@ -718,7 +722,9 @@ export function useSheets() {
         // Códigos normalizados de los dos lados ("087" y 87 son la misma sede)
         const match = sedesSheet.find(sh => normCod(sh.cod_sede) === normCod(s.cod))
         if (!match) return null
-        return { cod: match.cod_sede, sede: match.sede, total: s.total }
+        // anio_anterior: inscriptos del año pasado a la misma fecha, si el
+        // Excel trae esa columna (el nacional la trae)
+        return { cod: match.cod_sede, sede: match.sede, total: s.total, anio_anterior: s.anioAnterior ?? '' }
       })
       .filter(s => s !== null && s.total !== undefined)
 
@@ -771,20 +777,29 @@ async function verificarGuardado(campanaId, fecha, sedesMandadas) {
   try {
     const hist = await jsonp('historial', { campana: campanaId })
     const guardado = new Map()
+    const objGuardado = new Map()
+    const aaGuardado = new Map() // solo si la planilla ya tiene la columna anio_anterior
     hist.filter(r => String(r.fecha).slice(0, 10) === fecha).forEach(r => {
       const k = normCod(r.cod_sede) // Sheets puede guardar "060" como 60
       guardado.set(k, (guardado.get(k) || 0) + (Number(r.total) || 0))
+      objGuardado.set(k, Number(r.objetivo) || 0)
+      if ('anio_anterior' in r) aaGuardado.set(k, r.anio_anterior === '' || r.anio_anterior == null ? '' : Number(r.anio_anterior))
     })
     const diferencias = []
     sedesMandadas.forEach(s => {
       const k = normCod(s.cod)
       if (!guardado.has(k)) diferencias.push(`${s.sede}: no quedó guardada`)
       else if (guardado.get(k) !== Number(s.total)) diferencias.push(`${s.sede}: se mandó ${s.total} y quedó ${guardado.get(k)}`)
+      else if (aaGuardado.has(k) && s.anio_anterior !== undefined && aaGuardado.get(k) !== (s.anio_anterior === '' ? '' : Number(s.anio_anterior)))
+        diferencias.push(`${s.sede}: año anterior se mandó ${s.anio_anterior} y quedó ${aaGuardado.get(k)}`)
     })
     if (guardado.size !== sedesMandadas.length) diferencias.push(`Quedaron ${guardado.size} sedes guardadas para el ${fecha} y se mandaron ${sedesMandadas.length}`)
-    return { ok: diferencias.length === 0, diferencias }
+    // Lo que quedó en la planilla, sede por sede: lo usa el comprobante del
+    // corte para mostrar Excel → planilla con los números releídos de verdad
+    const porSede = Object.fromEntries([...guardado].map(([k, t]) => [k, { total: t, objetivo: objGuardado.get(k) }]))
+    return { ok: diferencias.length === 0, diferencias, porSede, releidoA: new Date().toISOString() }
   } catch (e) {
-    return { ok: false, diferencias: ['No se pudo releer la planilla para verificar: ' + e.message] }
+    return { ok: false, diferencias: ['No se pudo releer la planilla para verificar: ' + e.message], porSede: null }
   }
 }
 

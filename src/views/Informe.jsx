@@ -450,7 +450,7 @@ export default function Informe({ data, historial, campanas, campanaActiva, sede
         )}
 
         {bitacora?.notasFallaron && (
-          <div role="status" style={{ fontSize: 12.5, color: C.warn, margin: '6px 0' }}>No se pudieron leer las notas de las fichas de las sedes: el informe muestra solo la bitácora. Tocá «Volver a leer la planilla».</div>
+          <div role="status" style={{ fontSize: 12.5, color: C.warnText, margin: '6px 0' }}>No se pudieron leer las notas de las fichas de las sedes: el informe muestra solo la bitácora. Tocá «Volver a leer la planilla».</div>
         )}
         {bitacora && !items.length && !error && (
           <Aviso tono="info">

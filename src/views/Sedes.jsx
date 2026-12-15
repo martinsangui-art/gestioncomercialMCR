@@ -3,18 +3,22 @@ import { obtenerSedesTodas, agregarSede, editarSede, setSedeActiva, obtenerObjet
 import { C, F } from '../lib/theme'
 import ModalShell from '../components/ModalShell'
 import { estadoSede, ESTADOS } from '../components/FichaSede'
-import { direccionesDe, EMAIL_RE } from '../lib/formato'
+import { direccionesDe, EMAIL_RE, ORDEN_ESTADOS } from '../lib/formato'
 import { useIsMobile } from '../hooks/useIsMobile'
 
 // Grupos de la tabla: misma regla de estado que el resto de la app
-function getEstado(d) {
-  const e = estadoSede(d)
-  return e === 'ok' ? 'green' : e === 'prog' ? 'amber' : 'red'
-}
-const E = {
-  green: ESTADOS.ok,
-  amber: ESTADOS.prog,
-  red:   ESTADOS.cero,
+// (Cumplió / Encaminada / Rezagada / Sin ingresos)
+const getEstado = estadoSede
+const E = ESTADOS
+
+// "Sin avance" en ámbar solo si todavía no llegó al objetivo; si ya cumplió,
+// que no sume no es una alerta y va en gris
+function ChipSinAvance({ d, style }) {
+  const cumplio = d.pct >= 100
+  return <span title={cumplio ? 'No sumó en este corte, pero ya cumplió el objetivo' : 'No sumó inscriptos en este corte'} style={{
+    fontSize: 11.5, fontWeight: 600, color: cumplio ? C.inkSoft : C.warnInk, background: cumplio ? C.ruleSoft : C.warnSoft,
+    padding: '3px 8px', borderRadius: 20, ...style,
+  }}>Sin avance</span>
 }
 
 function SedeRow({ d, onAbrir }) {
@@ -39,7 +43,7 @@ function SedeRow({ d, onAbrir }) {
               <span style={{ fontFamily: F.mono, fontSize: 11 }}>{d.cod_sede}</span> · {d.email || 'sin email'}
             </div>
           </div>
-          {noav && <span style={{ fontSize: 11.5, fontWeight: 600, color: '#8A5D00', background: '#FBF0D9', padding: '3px 8px', borderRadius: 20, flexShrink: 0 }}>Sin avance</span>}
+          {noav && <ChipSinAvance d={d} style={{ flexShrink: 0 }} />}
         </div>
       </td>
       <td style={{ padding: '11px 12px', textAlign: 'right', color: C.inkSoft, fontFamily: F.mono }}>{d.objetivo}</td>
@@ -92,7 +96,7 @@ function SedeCard({ d, onAbrir }) {
         <span><strong style={{ color: C.ink, fontFamily: F.mono }}>{d.total}</strong> de <span style={{ fontFamily: F.mono }}>{d.objetivo}</span> inscriptos</span>
         {faltan > 0 && <span>faltan <span style={{ fontFamily: F.mono }}>{faltan}</span></span>}
         {d.var !== null && d.var !== 0 && <span style={{ color: varColor, fontWeight: 600 }}><span style={{ fontFamily: F.mono }}>{d.var > 0 ? '+' + d.var : d.var}</span> en el corte</span>}
-        {noav && <span style={{ fontSize: 11.5, fontWeight: 600, color: '#8A5D00', background: '#FBF0D9', padding: '2px 8px', borderRadius: 20 }}>Sin avance</span>}
+        {noav && <ChipSinAvance d={d} style={{ padding: '2px 8px' }} />}
       </span>
     </button>
   )
@@ -420,11 +424,8 @@ export default function Sedes({ data, campanas, campanaActiva, onSedesChanged, o
 
   const filtered = useMemo(() => {
     return data.filter(d => {
-      const est = getEstado(d)
-      if (filtro === 'green' && est !== 'green') return false
-      if (filtro === 'amber' && est !== 'amber') return false
-      if (filtro === 'red'   && est !== 'red')   return false
-      if (filtro === 'noav'  && d.var !== 0)     return false
+      if (ORDEN_ESTADOS.includes(filtro) && getEstado(d) !== filtro) return false
+      if (filtro === 'noav' && d.var !== 0) return false
       if (busq && !d.sede.toLowerCase().includes(busq.toLowerCase())) return false
       return true
     }).sort((a, b) => {
@@ -434,11 +435,7 @@ export default function Sedes({ data, campanas, campanaActiva, onSedesChanged, o
     })
   }, [data, filtro, busq])
 
-  const grupos = {
-    green: filtered.filter(d => getEstado(d) === 'green'),
-    amber: filtered.filter(d => getEstado(d) === 'amber'),
-    red:   filtered.filter(d => getEstado(d) === 'red'),
-  }
+  const grupos = Object.fromEntries(ORDEN_ESTADOS.map(k => [k, filtered.filter(d => getEstado(d) === k)]))
 
   const thead = (
     <tr style={{ borderBottom: `1px solid ${C.rule}` }}>
@@ -453,12 +450,10 @@ export default function Sedes({ data, campanas, campanaActiva, onSedesChanged, o
 
   const cuenta = {
     '': data.length,
-    green: data.filter(d => getEstado(d) === 'green').length,
-    amber: data.filter(d => getEstado(d) === 'amber').length,
-    red: data.filter(d => getEstado(d) === 'red').length,
+    ...Object.fromEntries(ORDEN_ESTADOS.map(k => [k, data.filter(d => getEstado(d) === k).length])),
     noav: data.filter(d => d.var === 0).length,
   }
-  const FILTROS = [['', 'Todas'], ['green', 'En objetivo'], ['amber', 'En progreso'], ['red', 'Sin ingresos'], ['noav', 'Sin avance']]
+  const FILTROS = [['', 'Todas'], ...ORDEN_ESTADOS.map(k => [k, ESTADOS[k].label]), ['noav', 'Sin avance']]
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, fontFamily: F.body }}>
