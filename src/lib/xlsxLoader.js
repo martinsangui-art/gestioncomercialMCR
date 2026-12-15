@@ -7,7 +7,7 @@
 // (baja el bundle, lo copia a public/vendor y recalcula el SRI de abajo).
 const URL_XLSX = `${import.meta.env.BASE_URL}vendor/xlsx.full.min.js`
 // Integridad (SRI): si el archivo no es exactamente el publicado, el navegador no lo ejecuta.
-const SRI_XLSX = 'sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw' // SheetJS 0.18.5
+const SRI_XLSX = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT' // SheetJS 0.20.3
 
 let pedido = null
 
