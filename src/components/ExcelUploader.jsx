@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react'
+import { useState, useRef, useMemo, useEffect } from 'react'
 import { C, F } from '../lib/theme'
 import { fmtCorto, hoyIso as hoyLocal, nombreCorto } from '../lib/formato'
 import { cargarXLSX } from '../lib/xlsxLoader'
@@ -7,6 +7,7 @@ import { obtenerObjetivos } from '../hooks/useSheets'
 import { verificarCorte } from '../lib/verificarCorte'
 import { detectarAnomalias } from '../lib/anomalias'
 import { armarComprobante, guardarComprobante } from './ComprobanteCorte'
+import CargaManual, { hayBorradorManual } from './CargaManual'
 
 // El lector del Excel vive en lib/parserCorte.js (función pura, con pruebas
 // en scripts/probar-parser.mjs). Acepta el Excel recortado de siempre o el
@@ -69,7 +70,7 @@ const MAX_CHIPS = 14
 const btnPrimario = { height: 44, padding: '0 20px', borderRadius: 10, border: 'none', cursor: 'pointer', background: C.navy, color: '#fff', fontSize: 14.5, fontWeight: 800, fontFamily: F.body }
 const btnSecundario = { height: 44, padding: '0 16px', borderRadius: 10, border: `1px solid ${C.rule}`, cursor: 'pointer', background: '#fff', color: C.ink, fontSize: 14, fontWeight: 600, fontFamily: F.body }
 
-export default function ExcelUploader({ data, historial = [], onUpload, onGuardado, onComprobante, campanas, campanaActiva, sedesConocidas = [], abierto, onAbierto }) {
+export default function ExcelUploader({ data, historial = [], onUpload, onGuardado, onComprobante, campanas, campanaActiva, sedesConocidas = [], abierto, onAbierto, onGuardarManual }) {
   const [dragging, setDragging] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -88,11 +89,16 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
   const [falloRelectura, setFalloRelectura] = useState(null) // la planilla guardó algo distinto a lo mandado
   const [rojosOk, setRojosOk] = useState(() => new Set()) // anomalías rojas confirmadas una por una
   const inputRef = useRef(null)
+  const [manualSucio, setManualSucio] = useState(false) // hay números tipeados a mano sin guardar
+  const [descartarManual, setDescartarManual] = useState(null) // null | { file? }: pedido que descartaría lo tipeado
 
   const camp = campanas?.find(c => c.id === campanaActiva)
   const tieneData = data.length > 0
   const fechaActual = data[0]?.fecha ? String(data[0].fecha).slice(0, 10) : null
   const fechasCargadas = useMemo(() => new Set(historial.map(r => String(r.fecha).slice(0, 10))), [historial])
+
+  // Un borrador de carga a mano que quedó guardado (sesión vencida): se abre el panel para retomarlo
+  useEffect(() => { if (hayBorradorManual() && onGuardarManual) setMinimized(false) }, []) // eslint-disable-line
 
   const isMinimized = minimized || (tieneData && minimized !== false)
 
@@ -175,6 +181,7 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
   const anomaliasPara = (fecha) => (!preview || !chequeo) ? [] : detectarAnomalias({
     nuevas: chequeo.validas.map(f => ({ cod: f.cod, sede: f.sede, total: f.total })),
     historial, fecha, campana: camp, control: preview.verificacion?.controlTotales,
+    columnasTotal: preview.meta.columnasTotal, vacias: preview.meta.celdasVacias,
     nombre: (x) => nombreCorto(x.sede),
   })
 
@@ -193,7 +200,10 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
     const confirmar = []
     if (chequeo.faltantes.length) confirmar.push(`faltan ${chequeo.faltantes.length} ${chequeo.faltantes.length === 1 ? 'sede' : 'sedes'}`)
     const anterior = fecha && fechaActual && fecha < fechaActual
-    if (chequeo.bajaron.length && !anterior) confirmar.push(`${chequeo.bajaron.length} ${chequeo.bajaron.length === 1 ? 'sede bajó' : 'sedes bajaron'}`)
+    // Las que ya están en rojo (pasó a 0, bajó fuerte) no se repiten como "bajaron"
+    const enRojoR = new Set(anomaliasPara(fecha).filter(x => x.nivel === 'rojo').flatMap(x => x.cods || []))
+    const bajaronR = chequeo.bajaron.filter(f => !enRojoR.has(String(parseInt(f.cod, 10))))
+    if (bajaronR.length && !anterior) confirmar.push(`${bajaronR.length} ${bajaronR.length === 1 ? 'sede bajó' : 'sedes bajaron'}`)
     if (anterior && !fechasCargadas.has(fecha)) confirmar.push('es un corte anterior al último')
     // Reemplazar un corte ya cargado nunca va con un solo clic
     if (fecha && fechasCargadas.has(fecha)) confirmar.push(`ya hay un corte del ${fmtCorto(fecha)}: se reemplaza`)
@@ -246,10 +256,23 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
     setConfirmando(false)
   }
 
+  // Con la carga a mano a medio hacer, soltar/elegir un Excel o cancelar la descartaría: se pregunta antes
+  const pedirArchivo = (file) => {
+    if (!file) return
+    if (manualSucio) { setDescartarManual({ file }); if (inputRef.current) inputRef.current.value = ''; return }
+    handleFile(file)
+  }
+  const pedirCancelar = () => { if (manualSucio) setDescartarManual({}); else setMinimized(true) }
+  const seguirManual = () => setDescartarManual(null)
+  const descartarYSeguir = () => {
+    const d = descartarManual
+    setDescartarManual(null); setManualSucio(false)
+    if (d?.file) handleFile(d.file); else setMinimized(true)
+  }
   const onDrop = (e) => {
     e.preventDefault()
     setDragging(false)
-    handleFile(e.dataTransfer.files[0])
+    pedirArchivo(e.dataTransfer.files[0])
   }
 
   const cancelarPreview = () => { setRojosOk(new Set()); setPreview(null); setModoReemplazar(false); setError(null); setFalloRelectura(null); setConfirmoAvisos(false); if (inputRef.current) inputRef.current.value = '' }
@@ -264,6 +287,13 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
     const puedeGuardar = !!fechaFinal && !bloqueos.length && !rojosPendientes.length && (!confirmar.length || confirmoAvisos) && !confirmando && !falloRelectura
     const rojas = anomalias.filter(a => a.nivel === 'rojo')
     const ambar = anomalias.filter(a => a.nivel === 'ambar')
+    const enRojo = new Set(rojas.flatMap(a => a.cods || []))
+    const bajaronAmbar = chequeo.bajaron.filter(f => !enRojo.has(String(parseInt(f.cod, 10))))
+    // El contador ámbar cuenta TODOS los avisos ámbar de la pantalla, no solo los del semáforo
+    const ambarTotal = ambar.length + [
+      !m.fechaCorte, reemplaza, chequeo.faltantes.length > 0, !m.esNacional && m.sinMatch?.length > 0,
+      !!m.otraColumnaTotal, chequeo.sinObjetivo.length > 0, !preview.objetivos, bajaronAmbar.length > 0,
+    ].filter(Boolean).length
     const ctl = preview.verificacion?.controlTotales
     const anteriorAlUltimo = fechaFinal && fechaActual && fechaFinal < fechaActual
 
@@ -318,7 +348,7 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
           {/* Semáforo: lo que hay que mirar sí o sí, arriba de todo */}
           {fechaFinal && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} aria-label="Semáforo de la carga">
-              {[[rojas.length, C.crimson, '#FDF1F3', '#8E0C22', 'para mirar sí o sí'], [ambar.length, C.warn, '#FBF3E2', '#6B4A00', 'raro pero posible'], [null, C.ok, '#E9F6F0', '#0B5E41', 'todo lo demás, normal']].map(([n, borde, fondo, texto, rot]) => (
+              {[[rojas.length, C.crimson, '#FDF1F3', '#8E0C22', 'para mirar sí o sí'], [ambarTotal, C.warn, '#FBF3E2', '#6B4A00', 'para revisar'], [null, C.ok, '#E9F6F0', '#0B5E41', 'todo lo demás, normal']].map(([n, borde, fondo, texto, rot]) => (
                 <span key={rot} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 12px', borderRadius: 20, background: fondo, color: texto, fontSize: 13, fontWeight: 700, border: `1px solid ${borde}44` }}>
                   <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: '50%', background: borde }} />
                   {n === null ? '' : `${n} `}{rot}
@@ -415,13 +445,13 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
               No se puede avisar si alguna sede entra sin objetivo: revisalo en Sedes → Sedes y objetivos.
             </AvisoCarga>
           )}
-          {chequeo.bajaron.length > 0 && (
-            <AvisoCarga tono="revisar" titulo={`${chequeo.bajaron.length === 1 ? '1 sede tiene' : `${chequeo.bajaron.length} sedes tienen`} menos inscriptos que en el corte del ${fmtCorto(fechaActual)}`}
-              chips={chequeo.bajaron.map(f => `${nombreCorto(f.sede)} ${f.prev} → ${f.total}`)}>
+          {bajaronAmbar.length > 0 && (
+            <AvisoCarga tono="revisar" titulo={`${bajaronAmbar.length === 1 ? '1 sede tiene' : `${bajaronAmbar.length} sedes tienen`} menos inscriptos que en el corte del ${fmtCorto(fechaActual)}`}
+              chips={bajaronAmbar.map(f => `${nombreCorto(f.sede)} ${f.prev} → ${f.total}`)}>
               {anteriorAlUltimo ? 'Es normal si estás cargando un corte anterior al último.' : 'Los inscriptos se acumulan, así que suele ser un error del Excel. Revisalo antes de guardar.'}
             </AvisoCarga>
           )}
-          {!m.detectadoPorFecha && m.fechaCorte === null && (
+          {!m.detectadoPorFecha && m.fechaCorte === null && !m.columnasTotal && (
             <AvisoCarga tono="info" titulo={`Se toman los totales de la columna “${m.columnaTotal}”`}>Verificá que sea la columna correcta.</AvisoCarga>
           )}
 
@@ -528,9 +558,24 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
           </div>
         </div>
         {tieneData && (
-          <button onClick={() => setMinimized(true)} style={{ ...btnSecundario, height: 38 }}>Cancelar</button>
+          <button onClick={pedirCancelar} style={{ ...btnSecundario, height: 38 }}>Cancelar</button>
         )}
       </div>
+
+      {descartarManual && (
+        <div role="alertdialog" aria-label="Descartar lo cargado a mano" style={{
+          margin: '12px 16px 0', padding: '12px 14px', borderLeft: `4px solid ${C.warn}`, background: C.warnSoft, borderRadius: '0 8px 8px 0',
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+        }}>
+          <span style={{ flex: '1 1 260px', fontSize: 14, color: C.warnInk, lineHeight: 1.45 }}>
+            <b>Tenés números cargados a mano sin guardar.</b> {descartarManual.file ? 'Si seguís con el Excel' : 'Si cancelás'}, se pierden.
+          </span>
+          <button onClick={seguirManual} autoFocus style={{ ...btnSecundario, height: 44 }}>Seguir con la carga a mano</button>
+          <button onClick={descartarYSeguir} style={{ ...btnSecundario, height: 44, color: C.crimson, borderColor: C.crimson }}>
+            {descartarManual.file ? 'Descartar y usar el Excel' : 'Descartar y cancelar'}
+          </button>
+        </div>
+      )}
 
       <div
         onDragOver={e => { e.preventDefault(); setDragging(true) }}
@@ -545,7 +590,7 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
           cursor: loading ? 'wait' : 'pointer', background: dragging ? C.celesteSoft : '#F6F8FB', transition: 'all 0.2s',
         }}
       >
-        <input ref={inputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={e => handleFile(e.target.files[0])} />
+        <input ref={inputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={e => pedirArchivo(e.target.files[0])} />
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
           <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke={dragging ? C.navy : C.inkSoft} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
             style={{ animation: loading ? 'pulse-ring 1s ease infinite' : 'none' }} aria-hidden="true">
@@ -564,6 +609,11 @@ export default function ExcelUploader({ data, historial = [], onUpload, onGuarda
         <div style={{ margin: '0 16px 16px' }}>
           <AvisoCarga tono="bloquea" titulo="No se pudo leer el Excel">{error}</AvisoCarga>
         </div>
+      )}
+
+      {onGuardarManual && (
+        <CargaManual data={data} campanaActiva={campanaActiva} guardarSemana={onGuardarManual} onSucio={setManualSucio}
+          onGuardado={(txt) => { onGuardado?.(txt); setMinimized(true) }} />
       )}
     </section>
   )

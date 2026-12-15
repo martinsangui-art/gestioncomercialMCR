@@ -98,6 +98,10 @@
 .stagger-4 { animation-delay: 0.20s; }
 .stagger-5 { animation-delay: 0.25s; }
 
+/* Barra de navegación inferior del celular (alto sin la zona segura de iOS) */
+:root { --barra-nav-alto: 0px; }
+@media (max-width: 720px) { :root { --barra-nav-alto: 62px; } }
+
 /* Barra superior: en pantallas chicas se esconde el nombre y las pestañas
    se desplazan horizontalmente sin mostrar scrollbar */
 .topbar-nav::-webkit-scrollbar { display: none; }

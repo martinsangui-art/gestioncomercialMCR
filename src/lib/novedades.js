@@ -5,9 +5,33 @@
 // ARRIBA de esta lista (la más nueva primero), con un id único que no se
 // cambia nunca. Escribir para Cele, no para programadores: qué cambió, dónde
 // está y cómo se usa. `ir` (opcional) es la pestaña a la que lleva "Probarlo":
-// dashboard · sedes · historial · envio · bitacora · informe.
+// dashboard · sedes · historial · envio · informe.
 // ════════════════════════════════════════════════════════════════════════
 export const NOVEDADES = [
+  {
+    id: '2026-12-15-carga-mas-avisos',
+    fecha: '2026-12-15',
+    titulo: 'Dos controles más al cargar el Excel',
+    detalle: [
+      'Si una sede viene con la celda vacía, la app te lo marca con la fila del Excel: en rojo si la semana pasada tenía inscriptos, en ámbar si no. Antes se guardaba como 0 sin avisar.',
+      'Si el Excel no trae la fecha en los títulos y tiene más de una columna de «Total», te pide que confirmes cuál se tomó antes de guardar.',
+      'Los avisos no se repiten: una sede que ya está en rojo no vuelve a aparecer en ámbar.',
+    ],
+  },
+  {
+    id: '2026-12-15-redisenio-visual',
+    fecha: '2026-12-15',
+    titulo: 'La app, más ordenada',
+    detalle: [
+      'Bitácora e Informe ahora son una sola pestaña, «Informe semanal», en 3 pasos: Anotaciones → Redacción → Revisar y descargar. Arriba ves en qué paso estás, y antes de bajar el Word tenés la vista previa de cómo sale. Cuando ya lo mandaste, «Cerrar informe» lo deja guardado y la semana siguiente arranca de cero.',
+      'El tablero es más corto: arriba la zona y dónde está cada sede, después las sedes por estado, a quién llamar, quién subió y la evolución. «Cumplimiento por sede» pasó a la pestaña Sedes.',
+      'Sedes es una sola tabla que podés ordenar tocando cada columna (nombre, %, inscriptos, objetivo, avance, año anterior) y filtrar por estado.',
+      'Cerrar la campaña ya no es un botón rojo en el tablero: cuando la campaña vence te aparece el aviso en la línea de la semana. Si la querés cerrar antes, está en el menú «Campaña».',
+      'Los PDF y el Word para tu jefa tienen un diseño nuevo, tipo informe ejecutivo, con resumen de cifras arriba y comparación con el año pasado.',
+      'En el celular, las pestañas están en una barra abajo, como en cualquier app. Y si algún día no tenés el Excel, la carga a mano ahora está junto a la carga del Excel.',
+    ],
+    ir: { view: 'informe', texto: 'Ver el Informe semanal' },
+  },
   {
     id: '2026-12-15-anio-anterior',
     fecha: '2026-12-15',
@@ -57,7 +81,7 @@ export const NOVEDADES = [
       'En Bitácora, al final, hay un cuadro «Observación general de la semana» para lo que no es de ninguna sede (la zona, el equipo, campañas).',
       'Escribís el texto y tocás «Agregar al informe». En el informe sale primero dentro de «Observaciones», como «Generales:».',
     ],
-    ir: { view: 'bitacora', texto: 'Ir a Bitácora' },
+    ir: { view: 'informe', texto: 'Ir a Informe semanal' },
   },
   {
     id: '2026-11-24-notas-ficha-informe',
@@ -67,7 +91,7 @@ export const NOVEDADES = [
       'Lo que anotás en la ficha de una sede aparece en la Bitácora de esa semana como observación de esa sede, marcado «De la ficha de la sede».',
       'No hace falta copiarlo al Word. Si lo escribiste en los dos lados, no sale repetido.',
     ],
-    ir: { view: 'bitacora', texto: 'Ver la Bitácora' },
+    ir: { view: 'informe', texto: 'Ir a Informe semanal' },
   },
   {
     id: '2026-11-24-pestana-bitacora',
@@ -77,7 +101,7 @@ export const NOVEDADES = [
       'Arriba, entre Envío e Informe: ahí están las auditorías, reuniones y observaciones de la semana.',
       'Desde ahí subís el Word con tus notas, redactás con Gemini y bajás el Word o el PDF final.',
     ],
-    ir: { view: 'bitacora', texto: 'Abrir Bitácora' },
+    ir: { view: 'informe', texto: 'Ir a Informe semanal' },
   },
   {
     id: '2026-11-24-seguridad',

@@ -65,6 +65,34 @@ const camp = { inicio: '2026-11-01' }
   check('primer corte de la campaña: nada que comparar', a.length === 0, ids(a))
 }
 
+// A-03: títulos sin fecha y varias columnas "Total …"
+{
+  const columnasTotal = { elegida: { letra: 'C', titulo: 'Total 2025' }, otras: [{ letra: 'D', titulo: 'Total 2026' }] }
+  const a = detectarAnomalias({ nuevas: normal, historial, fecha: '2026-12-11', campana: camp, columnasTotal })
+  check('varias columnas de total sin fecha → rojo que nombra la tomada y las otras',
+    ids(a) === 'rojo:columna_total' && /columna C “Total 2025”/.test(a[0].detalle) && a[0].items.join('|') === 'Se tomó: C “Total 2025”|No se tomó: D “Total 2026”', JSON.stringify(a))
+  const b = detectarAnomalias({ nuevas: normal, historial: [], fecha: '2026-12-11', columnasTotal })
+  check('columna de total dudosa avisa también en el primer corte', ids(b) === 'rojo:columna_total', ids(b))
+  check('sin columnasTotal (columna con fecha) → nada', detectarAnomalias({ nuevas: normal, historial, fecha: '2026-12-11', campana: camp, columnasTotal: null }).length === 0)
+}
+
+// A-04: celdas vacías de sedes de la zona
+{
+  // Sede 4 tenía 19 y viene vacía → un solo rojo "pasó a 0" con la causa; sede 7 vacía con 0 antes → ámbar
+  const hist0 = historial.map(r => r.cod_sede === '7' ? { ...r, total: 0 } : r)
+  const n = normal.map((s, i) => i === 3 || i === 6 ? { ...s, total: 0 } : s)
+  const vacias = [{ cod: '4', sede: 'SEDE 4', fila: 7 }, { cod: '7', sede: 'SEDE 7', fila: 10 }]
+  const a = detectarAnomalias({ nuevas: n, historial: hist0, fecha: '2026-12-11', campana: camp, vacias })
+  const rojo = a.find(x => x.id === 'a_cero'), amb = a.find(x => x.id === 'vacias')
+  check('vacía con inscriptos antes → rojo "pasó a 0" con la celda vacía y la fila (sin duplicar)',
+    ids(a) === 'ambar:vacias,rojo:a_cero' && rojo.items.join() === 'SEDE 4 19 → 0 (celda vacía en fila 7)', JSON.stringify(a))
+  check('vacía sin inscriptos antes → ámbar con sede y fila', amb.items.join() === 'SEDE 7 · fila 10' && /celda vacía/.test(amb.titulo), JSON.stringify(amb))
+  const p = detectarAnomalias({ nuevas: n, historial: [], fecha: '2026-12-11', campana: camp, vacias })
+  check('primer corte: toda celda vacía es ámbar', ids(p) === 'ambar:vacias' && p[0].items.length === 2, JSON.stringify(p))
+  const z = detectarAnomalias({ nuevas: normal.map((s, i) => i === 3 ? { ...s, total: 0 } : s), historial, fecha: '2026-12-11', campana: camp })
+  check('0 escrito (no vacío) sigue igual: rojo sin mención de celda vacía', ids(z) === 'rojo:a_cero' && !/vacía/.test(z[0].items[0]), JSON.stringify(z))
+}
+
 // Comparativo interanual
 {
   const d = [{ total: 110, anio_anterior: 100 }, { total: 50, anio_anterior: 50 }, { total: 7, anio_anterior: null }]

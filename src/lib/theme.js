@@ -16,6 +16,7 @@ export const C = {
   rule:       '#DCE1EA', // bordes
   ruleSoft:   '#E9EDF3', // separadores internos, fondos de fila
   crimson:    '#C8102E', // rojo UCASAL — solo alertas y acciones irreversibles
+  crimsonSoft:'#FBE7EA', // fondo suave de un aviso rojo (íconos, no texto largo)
   brass:      '#7FB2F0', // celeste — selección, foco, acento sobre navy
   navy:       '#1B2A6B', // azul de marca — acciones principales
   celeste:    '#7FB2F0',
@@ -26,6 +27,10 @@ export const C = {
   warnSoft:   '#FBF0D9', // fondo de etiqueta ámbar…
   warnInk:    '#6B4A00', // …con este texto (7,1:1)
   danger:     '#C8102E',
+  okSoft:     '#E3F4EC', // fondo de etiqueta verde (texto C.ok encima, 4,9:1)
+  // Informe semanal (PDF y Word): el amarillo del modelo de la jefa, suavizado
+  // para que conviva con el resto de la identidad sin perder la referencia
+  resaltado:  '#FFF4B0',
 }
 
 export const F = {

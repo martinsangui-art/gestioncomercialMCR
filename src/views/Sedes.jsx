@@ -3,7 +3,12 @@ import { obtenerSedesTodas, agregarSede, editarSede, setSedeActiva, obtenerObjet
 import { C, F } from '../lib/theme'
 import ModalShell from '../components/ModalShell'
 import { estadoSede, ESTADOS } from '../components/FichaSede'
-import { direccionesDe, EMAIL_RE, ORDEN_ESTADOS } from '../lib/formato'
+import { direccionesDe, EMAIL_RE, ORDEN_ESTADOS, nombreCorto, contarEstados } from '../lib/formato'
+import { ordenarSedes, filtrarSedes, siguienteOrden, hayAnioAnterior, CAMPOS_ORDEN, ORDEN_INICIAL } from '../lib/ordenSedes'
+import { interanualSede } from '../lib/interanual'
+
+// Alto de la barra superior fija: el encabezado de la tabla se pega debajo
+const ALTO_BARRA = 63
 import { useIsMobile } from '../hooks/useIsMobile'
 
 // Grupos de la tabla: misma regla de estado que el resto de la app
@@ -17,86 +22,100 @@ function ChipSinAvance({ d, style }) {
   const cumplio = d.pct >= 100
   return <span title={cumplio ? 'No sumó en este corte, pero ya cumplió el objetivo' : 'No sumó inscriptos en este corte'} style={{
     fontSize: 11.5, fontWeight: 600, color: cumplio ? C.inkSoft : C.warnInk, background: cumplio ? C.ruleSoft : C.warnSoft,
-    padding: '3px 8px', borderRadius: 20, ...style,
+    padding: '2px 8px', borderRadius: 20, whiteSpace: 'nowrap', ...style,
   }}>Sin avance</span>
 }
 
-function SedeRow({ d, onAbrir }) {
-  const est = getEstado(d)
-  const e = E[est]
-  const noav = d.var !== null && d.var === 0
-  const varColor = d.var > 0 ? C.ok : d.var < 0 ? C.danger : C.inkSoft
-  const varTxt = d.var === null ? '—' : d.var > 0 ? `+${d.var}` : String(d.var)
-
+// La barra de cumplimiento, en la misma escala que la regla del tablero:
+// hasta 150%, con marcas en el 50% y en el 100%. Una sede al 200% no se ve
+// igual que una al 100%: la barra llega al tope y lleva un corte.
+const ESCALA = 150
+function BarraCumplimiento({ d, alto = 8 }) {
+  const color = E[getEstado(d)].color
+  const ancho = Math.min(d.pct, ESCALA) / ESCALA * 100
   return (
-    <tr style={{ borderBottom: `1px solid ${C.ruleSoft}`, transition: 'background 0.15s', cursor: 'pointer' }}
-      onClick={() => onAbrir(d)} tabIndex={0} aria-label={`Abrir la ficha de ${d.sede}`}
-      onKeyDown={e2 => { if (e2.key === 'Enter') onAbrir(d) }}
-      onMouseEnter={e2 => e2.currentTarget.style.background = C.paper}
-      onMouseLeave={e2 => e2.currentTarget.style.background = 'transparent'}
-    >
-      <td style={{ padding: '11px 18px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 13.5, color: C.ink }}>{d.sede}</div>
-            <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 2 }}>
+    <span aria-hidden="true" style={{ position: 'relative', display: 'block', height: alto, background: C.ruleSoft, borderRadius: alto / 2, flex: 1, minWidth: 0 }}>
+      <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.max(ancho, d.total > 0 ? 2 : 0)}%`, background: color, borderRadius: alto / 2, transition: 'width .6s cubic-bezier(.16,1,.3,1)' }} />
+      {d.pct > ESCALA && <span style={{ position: 'absolute', right: -1, top: -2, bottom: -2, width: 4, background: C.paperRaised, borderLeft: `2px solid ${color}` }} />}
+      <span style={{ position: 'absolute', left: `${50 / ESCALA * 100}%`, top: -3, bottom: -3, width: 1, background: C.inkSoft, opacity: 0.4 }} />
+      <span style={{ position: 'absolute', left: `${100 / ESCALA * 100}%`, top: -3, bottom: -3, width: 2, background: C.navy, opacity: 0.6 }} />
+    </span>
+  )
+}
+
+const varTexto = (v) => v === null || v === undefined ? '—' : v > 0 ? `+${v}` : String(v)
+const varColor = (v) => v > 0 ? C.ok : v < 0 ? C.danger : C.inkSoft
+
+function SedeRow({ d, onAbrir, conAnterior }) {
+  const e = E[getEstado(d)]
+  const noav = d.var !== null && d.var === 0
+  const aa = conAnterior ? interanualSede(d) : null
+  const num = { padding: '10px 12px', textAlign: 'right', fontFamily: F.mono, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }
+  return (
+    <tr style={{ borderTop: `1px solid ${C.ruleSoft}`, cursor: 'pointer', transition: 'background .12s' }} onClick={() => onAbrir(d)}
+      onMouseEnter={ev => { ev.currentTarget.style.background = '#F2F5FA' }}
+      onMouseLeave={ev => { ev.currentTarget.style.background = 'transparent' }}>
+      <td style={{ padding: '10px 12px 10px 20px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <span title={e.label} style={{ width: 9, height: 9, borderRadius: '50%', background: e.color, flexShrink: 0 }} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              {/* El nombre es el botón: así la fila se abre con el teclado y el lector la anuncia bien */}
+              <button onClick={ev => { ev.stopPropagation(); onAbrir(d) }} title={d.sede} aria-label={`${nombreCorto(d.sede)}, ${e.label}, ${d.pct}%. Abrir la ficha`} style={{
+                background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: F.body, textAlign: 'left',
+                fontWeight: 700, fontSize: 13.5, color: C.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
+              }}>{nombreCorto(d.sede)}</button>
+              {noav && <ChipSinAvance d={d} style={{ flexShrink: 0 }} />}
+            </div>
+            <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               <span style={{ fontFamily: F.mono, fontSize: 11 }}>{d.cod_sede}</span> · {d.email || 'sin email'}
             </div>
           </div>
-          {noav && <ChipSinAvance d={d} style={{ flexShrink: 0 }} />}
         </div>
       </td>
-      <td style={{ padding: '11px 12px', textAlign: 'right', color: C.inkSoft, fontFamily: F.mono }}>{d.objetivo}</td>
-      <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: C.ink, fontFamily: F.mono }}>{d.total}</td>
-      <td style={{ padding: '11px 12px', textAlign: 'right', color: C.inkSoft, fontFamily: F.mono }}>{Math.max(0, d.objetivo - d.total) || '—'}</td>
-      <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 600, color: varColor, fontFamily: F.mono }}>{varTxt}</td>
-      <td style={{ padding: '11px 18px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ flex: 1, height: 6, background: C.ruleSoft, borderRadius: 3, overflow: 'hidden', minWidth: 90 }}>
-            <div style={{ width: `${Math.min(100, d.pct)}%`, height: '100%', background: e.color, borderRadius: 3, transition: 'width 0.6s' }} />
-          </div>
-          <span style={{ fontSize: 13, fontWeight: 700, color: C.ink, width: 44, textAlign: 'right', fontFamily: F.mono }}>{d.pct}%</span>
+      <td style={{ ...num, fontWeight: 700, color: C.ink }}>{d.total}</td>
+      <td style={{ ...num, color: C.inkSoft }}>{d.objetivo}</td>
+      <td style={{ ...num, color: C.inkSoft }}>{Math.max(0, d.objetivo - d.total) || '—'}</td>
+      <td style={{ ...num, fontWeight: 600, color: varColor(d.var) }}>{varTexto(d.var)}</td>
+      {conAnterior && (
+        <td style={{ ...num, color: C.inkSoft }} title={aa ? `Año anterior a esta fecha: ${aa.anterior} · ${aa.dif >= 0 ? '+' : ''}${aa.dif}` : 'Sin el dato del año anterior'}>
+          {aa ? <>{aa.anterior}{aa.pct !== null && <span style={{ fontSize: 11, marginLeft: 6, color: aa.dif >= 0 ? C.ok : C.danger }}>{aa.dif >= 0 ? '+' : ''}{aa.pct}%</span>}</> : '—'}
+        </td>
+      )}
+      <td style={{ padding: '10px 20px 10px 16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <BarraCumplimiento d={d} />
+          <span style={{ fontFamily: F.mono, fontVariantNumeric: 'tabular-nums', fontSize: 13, fontWeight: 700, color: C.ink, width: 46, textAlign: 'right' }}>{d.pct}%</span>
         </div>
-      </td>
-      <td style={{ padding: '10px 16px', textAlign: 'center' }}>
-        <button onClick={e2 => { e2.stopPropagation(); onAbrir(d) }} title="Ficha y seguimiento" aria-label={`Ficha y seguimiento de ${d.sede}`} tabIndex={-1} style={{
-          border: `1px solid ${C.rule}`, background: '#fff', color: C.navy,
-          borderRadius: 8, width: 32, height: 32, display: 'inline-grid', placeItems: 'center', cursor: 'pointer',
-        }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5 4h14v16H5z" /><path d="M9 9h6M9 13h6M9 17h3" />
-          </svg>
-        </button>
       </td>
     </tr>
   )
 }
 
-// En el celu la tabla de 7 columnas obligaba a deslizar de costado y lo que
-// importa (inscriptos y %) quedaba fuera de pantalla. Cada sede es una tarjeta
-// de una sola columna: nombre y %, la barra, y debajo los números.
-function SedeCard({ d, onAbrir }) {
+// En el celu, cada sede es una fila compacta tipo lista: estado, nombre y %
+// arriba; la barra y los números chicos abajo. La fila entera abre la ficha.
+function SedeCard({ d, onAbrir, conAnterior }) {
   const e = E[getEstado(d)]
   const noav = d.var !== null && d.var === 0
-  const faltan = Math.max(0, d.objetivo - d.total)
-  const varColor = d.var > 0 ? C.ok : C.danger
+  const aa = conAnterior ? interanualSede(d) : null
   return (
-    <button onClick={() => onAbrir(d)} aria-label={`Abrir la ficha de ${d.sede}`} style={{
+    <button onClick={() => onAbrir(d)} className="fila-lista" aria-label={`${nombreCorto(d.sede)}, ${e.label}, ${d.pct}%. Abrir la ficha`} style={{
       display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none',
-      borderBottom: `1px solid ${C.ruleSoft}`, padding: '12px 16px', cursor: 'pointer', fontFamily: F.body, color: C.ink,
+      borderTop: `1px solid ${C.ruleSoft}`, padding: '11px 16px', minHeight: 56, cursor: 'pointer', fontFamily: F.body, color: C.ink,
     }}>
-      <span style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-        <span style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14 }}>{d.sede}</span>
-        <span style={{ fontFamily: F.mono, fontSize: 14, fontWeight: 700 }}>{d.pct}%</span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ width: 9, height: 9, borderRadius: '50%', background: e.color, flexShrink: 0 }} />
+        <span style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{nombreCorto(d.sede)}</span>
+        {noav && <ChipSinAvance d={d} style={{ flexShrink: 0 }} />}
+        <span style={{ fontFamily: F.mono, fontVariantNumeric: 'tabular-nums', fontSize: 14, fontWeight: 700, width: 46, textAlign: 'right' }}>{d.pct}%</span>
       </span>
-      <span style={{ display: 'block', height: 6, background: C.ruleSoft, borderRadius: 3, overflow: 'hidden', margin: '8px 0 7px' }}>
-        <span style={{ display: 'block', width: `${Math.min(100, d.pct)}%`, height: '100%', background: e.color, borderRadius: 3 }} />
-      </span>
-      <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 14px', fontSize: 12.5, color: C.inkSoft }}>
-        <span><strong style={{ color: C.ink, fontFamily: F.mono }}>{d.total}</strong> de <span style={{ fontFamily: F.mono }}>{d.objetivo}</span> inscriptos</span>
-        {faltan > 0 && <span>faltan <span style={{ fontFamily: F.mono }}>{faltan}</span></span>}
-        {d.var !== null && d.var !== 0 && <span style={{ color: varColor, fontWeight: 600 }}><span style={{ fontFamily: F.mono }}>{d.var > 0 ? '+' + d.var : d.var}</span> en el corte</span>}
-        {noav && <ChipSinAvance d={d} style={{ padding: '2px 8px' }} />}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 7, paddingLeft: 19 }}>
+        <span style={{ fontSize: 12.5, color: C.inkSoft, whiteSpace: 'nowrap' }}>
+          <strong style={{ color: C.ink, fontFamily: F.mono }}>{d.total}</strong> de <span style={{ fontFamily: F.mono }}>{d.objetivo}</span>
+          {d.var !== null && d.var !== 0 && <span style={{ color: varColor(d.var), fontWeight: 600, fontFamily: F.mono }}> · {varTexto(d.var)}</span>}
+          {aa && <span> · año ant. <span style={{ fontFamily: F.mono }}>{aa.anterior}</span></span>}
+        </span>
+        <BarraCumplimiento d={d} alto={6} />
       </span>
     </button>
   )
@@ -416,75 +435,113 @@ function GestionSedesModal({ onClose, onChanged, campanaActiva }) {
   )
 }
 
+// Encabezado ordenable: un clic ordena, el segundo invierte
+function Encabezado({ campo, orden, onOrden, align = 'right', children, style }) {
+  const activo = orden.campo === campo
+  const flecha = activo ? (orden.dir === 'asc' ? '↑' : '↓') : '↕'
+  return (
+    <th scope="col" aria-sort={activo ? (orden.dir === 'asc' ? 'ascending' : 'descending') : 'none'} style={{ ...thBase, textAlign: align, ...style }}>
+      <button onClick={() => onOrden(campo)} className="orden-col" style={{
+        display: 'inline-flex', alignItems: 'center', gap: 5, flexDirection: align === 'right' ? 'row-reverse' : 'row',
+        background: 'none', border: 'none', padding: '4px 0', cursor: 'pointer', fontFamily: F.body,
+        fontSize: 12, fontWeight: activo ? 800 : 600, color: activo ? C.ink : C.inkSoft, whiteSpace: 'nowrap',
+      }}>
+        <span aria-hidden="true" style={{ fontFamily: F.mono, fontSize: 11, color: activo ? C.navy : C.rule, width: 8, textAlign: 'center' }}>{flecha}</span>
+        {children}
+      </button>
+    </th>
+  )
+}
+
+const thBase = {
+  padding: '8px 12px', fontSize: 12, fontWeight: 600, color: C.inkSoft, background: C.paperRaised,
+  position: 'sticky', top: ALTO_BARRA, zIndex: 2, boxShadow: `inset 0 -1px 0 ${C.rule}`,
+}
+
 export default function Sedes({ data, campanas, campanaActiva, onSedesChanged, onAbrirSede }) {
   const isMobile = useIsMobile()
   const [filtro, setFiltro] = useState('')
   const [busq, setBusq] = useState('')
+  const [orden, setOrden] = useState(ORDEN_INICIAL)
   const [mostrarGestion, setMostrarGestion] = useState(false)
+  const conAnterior = useMemo(() => hayAnioAnterior(data), [data])
 
-  const filtered = useMemo(() => {
-    return data.filter(d => {
-      if (ORDEN_ESTADOS.includes(filtro) && getEstado(d) !== filtro) return false
-      if (filtro === 'noav' && d.var !== 0) return false
-      if (busq && !d.sede.toLowerCase().includes(busq.toLowerCase())) return false
-      return true
-    }).sort((a, b) => {
-      if (a.total === 0 && b.total > 0) return 1
-      if (b.total === 0 && a.total > 0) return -1
-      return b.pct - a.pct
-    })
-  }, [data, filtro, busq])
-
-  const grupos = Object.fromEntries(ORDEN_ESTADOS.map(k => [k, filtered.filter(d => getEstado(d) === k)]))
-
-  const thead = (
-    <tr style={{ borderBottom: `1px solid ${C.rule}` }}>
-      {[['Sede', 'left'], ['Objetivo', 'right'], ['Inscriptos', 'right'], ['Faltan', 'right'], ['Var.', 'right'], ['Cumplimiento', 'left'], ['', 'center']].map(([h, al]) => (
-        <th key={h || 'notas'} style={{
-          padding: '11px ' + (h === 'Sede' || h === 'Cumplimiento' ? '18px' : '12px'),
-          textAlign: al, fontSize: 12, fontWeight: 600, color: C.inkSoft,
-        }}>{h}</th>
-      ))}
-    </tr>
+  const filas = useMemo(
+    () => ordenarSedes(filtrarSedes(data, { estado: filtro, busqueda: busq }), orden),
+    [data, filtro, busq, orden],
   )
+  const onOrden = (campo) => setOrden(o => siguienteOrden(o, campo))
 
   const cuenta = {
     '': data.length,
-    ...Object.fromEntries(ORDEN_ESTADOS.map(k => [k, data.filter(d => getEstado(d) === k).length])),
+    ...contarEstados(data),
     noav: data.filter(d => d.var === 0).length,
   }
   const FILTROS = [['', 'Todas'], ...ORDEN_ESTADOS.map(k => [k, ESTADOS[k].label]), ['noav', 'Sin avance']]
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, fontFamily: F.body }}>
+  // Ordenado por cumplimiento, la tabla se parte con un separador por estado
+  // (Cumplió, Encaminada…): se lee como antes, pero con las columnas alineadas
+  const separar = orden.campo === 'pct' && !filtro
+  const cuerpo = []
+  let previo = null
+  filas.forEach(d => {
+    const est = getEstado(d)
+    if (separar && est !== previo) {
+      const n = filas.filter(x => getEstado(x) === est).length
+      cuerpo.push({ tipo: 'grupo', est, n })
+      previo = est
+    }
+    cuerpo.push({ tipo: 'sede', d })
+  })
 
-      {/* Filtros */}
+  const nCols = conAnterior ? 7 : 6
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: F.body }}>
+
+      {/* Búsqueda, filtros por estado y orden */}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', width: isMobile ? '100%' : undefined }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={C.inkSoft} strokeWidth="2" strokeLinecap="round" style={{ position: 'absolute', left: 12, top: 12 }}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={C.inkSoft} strokeWidth="2" strokeLinecap="round" style={{ position: 'absolute', left: 12, top: isMobile ? 14 : 12 }} aria-hidden="true">
             <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
           </svg>
           <input type="search" value={busq} onChange={e => setBusq(e.target.value)} placeholder="Buscar sede" aria-label="Buscar sede"
-            style={{ height: 40, padding: '0 12px 0 34px', border: `1px solid ${C.rule}`, borderRadius: 10, fontSize: isMobile ? 16 : 14, outline: 'none', width: isMobile ? '100%' : 220, fontFamily: F.body, background: '#fff' }} />
+            style={{ height: isMobile ? 44 : 40, padding: '0 12px 0 34px', border: `1px solid ${C.rule}`, borderRadius: 10, fontSize: isMobile ? 16 : 14, width: isMobile ? '100%' : 220, fontFamily: F.body, background: '#fff' }} />
         </div>
-        <div role="group" aria-label="Filtrar por estado" style={{ display: 'flex', gap: 4, background: '#fff', border: `1px solid ${C.rule}`, borderRadius: 10, padding: 3, flexWrap: 'wrap' }}>
+        <div role="group" aria-label="Filtrar por estado" style={{ display: 'flex', gap: 4, background: '#fff', border: `1px solid ${C.rule}`, borderRadius: 10, padding: 3, flexWrap: 'wrap', width: isMobile ? '100%' : undefined }}>
           {FILTROS.map(([k, l]) => {
             const sel = filtro === k
+            const est = ESTADOS[k]
             return (
               <button key={k} onClick={() => setFiltro(k)} aria-pressed={sel} style={{
-                height: 32, padding: '0 12px', borderRadius: 7, border: 'none', cursor: 'pointer', fontFamily: F.body,
+                height: isMobile ? 40 : 32, padding: '0 11px', borderRadius: 7, border: 'none', cursor: 'pointer', fontFamily: F.body,
                 fontSize: 13, fontWeight: sel ? 700 : 500, background: sel ? C.ink : 'transparent', color: sel ? '#fff' : C.ink,
-                display: 'flex', alignItems: 'center', gap: 6,
+                display: 'flex', alignItems: 'center', gap: 6, flexGrow: isMobile ? 1 : 0, justifyContent: 'center',
               }}>
-                {l}<span style={{ fontFamily: F.mono, fontSize: 11, opacity: 0.6 }}>{cuenta[k]}</span>
+                {est && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: sel ? est.luz : est.color }} />}
+                {l}<span style={{ fontFamily: F.mono, fontSize: 11, opacity: sel ? 0.8 : 0.7 }}>{cuenta[k]}</span>
               </button>
             )
           })}
         </div>
-        <div style={{ flex: 1 }} />
+        {!isMobile && <div style={{ flex: 1 }} />}
+        {isMobile && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 100%', minWidth: 0, fontSize: 13, color: C.inkSoft }}>
+            Ordenar
+            <select value={orden.campo} onChange={e => setOrden({ campo: e.target.value, dir: CAMPOS_ORDEN[e.target.value].primero })} style={{
+              flex: 1, minWidth: 0, height: 44, padding: '0 10px', border: `1px solid ${C.rule}`, borderRadius: 10, fontSize: 16, fontFamily: F.body, background: '#fff', color: C.ink,
+            }}>
+              {Object.entries(CAMPOS_ORDEN).filter(([k]) => k !== 'anio_anterior' || conAnterior).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
+            </select>
+            <button onClick={() => setOrden(o => ({ ...o, dir: o.dir === 'asc' ? 'desc' : 'asc' }))}
+              aria-label={orden.dir === 'asc' ? 'Orden ascendente; tocá para invertir' : 'Orden descendente; tocá para invertir'} style={{
+                width: 44, height: 44, borderRadius: 10, border: `1px solid ${C.rule}`, background: '#fff', color: C.navy, fontSize: 16, fontWeight: 700, cursor: 'pointer', flexShrink: 0,
+              }}>{orden.dir === 'asc' ? '↑' : '↓'}</button>
+          </label>
+        )}
         <button onClick={() => setMostrarGestion(true)} className="btn-press" style={{
-          height: 40, padding: '0 16px', borderRadius: 10, fontSize: 13.5, fontWeight: 700, fontFamily: F.body,
-          background: '#fff', color: C.navy, border: `1px solid ${C.rule}`, cursor: 'pointer',
+          height: isMobile ? 44 : 40, padding: '0 16px', borderRadius: 10, fontSize: 13.5, fontWeight: 700, fontFamily: F.body,
+          background: '#fff', color: C.navy, border: `1px solid ${C.rule}`, cursor: 'pointer', ...(isMobile ? { width: '100%' } : {}),
         }}>
           Sedes y objetivos
         </button>
@@ -498,38 +555,84 @@ export default function Sedes({ data, campanas, campanaActiva, onSedesChanged, o
         />
       )}
 
-      {/* Tabla por grupos */}
-      {Object.entries(grupos).map(([key, items]) => {
-        if (!items.length) return null
-        const e = E[key]
-        return (
-          <div key={key}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '6px 0 10px' }}>
-              <span style={{ width: 10, height: 10, borderRadius: 3, background: e.color }} />
-              <span style={{ fontSize: 16, fontWeight: 800, fontStretch: '105%', color: C.ink }}>{e.label}</span>
-              <span style={{ fontFamily: F.mono, fontSize: 12.5, color: C.inkSoft }}>{items.length}</span>
-            </div>
-            <div style={{ background: C.paperRaised, border: `1px solid ${C.rule}`, borderRadius: 12, overflow: 'auto' }}>
-              {isMobile ? (
-                items.map(d => <SedeCard key={d.cod_sede} d={d} onAbrir={onAbrirSede} />)
-              ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                  <thead>{thead}</thead>
-                  <tbody>
-                    {items.map(d => <SedeRow key={d.cod_sede} d={d} onAbrir={onAbrirSede} />)}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        )
-      })}
-
-      {!filtered.length && (
-        <div style={{ textAlign: 'center', padding: '48px', color: C.inkSoft, fontSize: 14 }}>
-          No hay sedes que coincidan con los filtros
+      {/* Una sola tabla, columnas alineadas, ordenable */}
+      {filas.length > 0 && (
+        <div style={{ background: C.paperRaised, border: `1px solid ${C.rule}`, borderRadius: 12, overflow: 'clip' }}>
+          {isMobile ? (
+            cuerpo.map((f, i) => f.tipo === 'grupo'
+              ? <SeparadorGrupo key={'g' + f.est} est={f.est} n={f.n} primero={i === 0} />
+              : <SedeCard key={f.d.cod_sede} d={f.d} onAbrir={onAbrirSede} conAnterior={conAnterior} />)
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: 13 }}>
+              <caption style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                Sedes del corte. Tocá un encabezado para ordenar.
+              </caption>
+              <colgroup>
+                <col />
+                <col style={{ width: 104 }} />
+                <col style={{ width: 96 }} />
+                <col style={{ width: 76 }} />
+                <col style={{ width: 132 }} />
+                {conAnterior && <col style={{ width: 128 }} />}
+                <col style={{ width: '27%' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <Encabezado campo="sede" orden={orden} onOrden={onOrden} align="left" style={{ paddingLeft: 20 }}>Sede</Encabezado>
+                  <Encabezado campo="total" orden={orden} onOrden={onOrden}>Inscriptos</Encabezado>
+                  <Encabezado campo="objetivo" orden={orden} onOrden={onOrden}>Objetivo</Encabezado>
+                  <th scope="col" style={{ ...thBase, textAlign: 'right' }}>Faltan</th>
+                  <Encabezado campo="var" orden={orden} onOrden={onOrden}>Avance del corte</Encabezado>
+                  {conAnterior && <Encabezado campo="anio_anterior" orden={orden} onOrden={onOrden}>Año anterior</Encabezado>}
+                  <Encabezado campo="pct" orden={orden} onOrden={onOrden} align="left" style={{ paddingLeft: 16, paddingRight: 20 }}>Cumplimiento</Encabezado>
+                </tr>
+              </thead>
+              <tbody>
+                {cuerpo.map(f => f.tipo === 'grupo' ? (
+                  <tr key={'g' + f.est}>
+                    <td colSpan={nCols} style={{ padding: 0 }}><SeparadorGrupo est={f.est} n={f.n} /></td>
+                  </tr>
+                ) : <SedeRow key={f.d.cod_sede} d={f.d} onAbrir={onAbrirSede} conAnterior={conAnterior} />)}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
+
+      {!filas.length && (
+        <div style={{ textAlign: 'center', padding: '48px 16px', color: C.inkSoft, fontSize: 14, background: C.paperRaised, border: `1px solid ${C.rule}`, borderRadius: 12 }}>
+          Ninguna sede coincide con la búsqueda y el filtro.{' '}
+          <button onClick={() => { setFiltro(''); setBusq('') }} style={{ ...linkBtn(), fontSize: 14, textDecoration: 'underline', textUnderlineOffset: 3 }}>Ver todas</button>
+        </div>
+      )}
+
+      {filas.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 12, color: C.inkSoft, padding: '0 4px' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span aria-hidden="true" style={{ position: 'relative', width: 30, height: 8, background: C.rule, borderRadius: 4, display: 'inline-block' }}>
+              <span style={{ position: 'absolute', left: '33.3%', top: -2, bottom: -2, width: 1, background: C.inkSoft, opacity: 0.5 }} />
+              <span style={{ position: 'absolute', left: '66.6%', top: -2, bottom: -2, width: 2, background: C.navy, opacity: 0.6 }} />
+            </span>
+            la barra llega hasta 150%, con marcas en el 50% y en el 100% del objetivo
+          </span>
+          <span>Avance del corte: inscriptos que sumó desde el corte anterior.</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SeparadorGrupo({ est, n, primero }) {
+  const e = E[est]
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 8, padding: '9px 20px 7px', background: C.paper,
+      borderTop: primero ? 'none' : `1px solid ${C.rule}`, fontFamily: F.body,
+    }}>
+      <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 3, background: e.color }} />
+      <span style={{ fontSize: 12.5, fontWeight: 800, color: C.ink, letterSpacing: '0.01em' }}>{e.label}</span>
+      <span style={{ fontSize: 12, color: C.inkSoft }}>{e.sub}</span>
+      <span style={{ fontFamily: F.mono, fontSize: 12, color: C.inkSoft, marginLeft: 'auto' }}>{n}</span>
     </div>
   )
 }

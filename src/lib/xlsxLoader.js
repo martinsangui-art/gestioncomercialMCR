@@ -2,11 +2,12 @@
 // el <head> de index.html y frenaba la primera pantalla en cada visita —sobre
 // todo en el celu— aunque solo se usa al subir un Excel o bajar un respaldo.
 // Ahora se pide recién cuando hace falta, una sola vez por sesión.
-const URL_XLSX = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
-// Integridad (SRI): si el archivo del CDN no es exactamente el de la 0.18.5,
-// el navegador no lo ejecuta. Para recalcularlo:
-//   curl -s <URL_XLSX> | openssl dgst -sha384 -binary | openssl base64 -A
-const SRI_XLSX = 'sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw'
+// Se sirve desde el propio sitio (public/vendor/): si un CDN externo cae, Cele
+// igual puede cargar el corte. Para actualizar la versión: scripts/actualizar-sheetjs.sh
+// (baja el bundle, lo copia a public/vendor y recalcula el SRI de abajo).
+const URL_XLSX = `${import.meta.env.BASE_URL}vendor/xlsx.full.min.js`
+// Integridad (SRI): si el archivo no es exactamente el publicado, el navegador no lo ejecuta.
+const SRI_XLSX = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT' // SheetJS 0.20.3
 
 let pedido = null
 

@@ -2,10 +2,11 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContai
 import { C, F } from '../lib/theme'
 
 // Gráfico de evolución del tablero, en su propio archivo para cargarlo aparte
-export default function GraficoEvolucion({ evolucion, techoEvol }) {
+// compacto: en el celular, menos fechas en el eje para que no se pisen
+export default function GraficoEvolucion({ evolucion, techoEvol, compacto = false }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={evolucion} margin={{ top: 10, right: 24, bottom: 0, left: -18 }}>
+      <AreaChart data={evolucion} margin={{ top: 10, right: compacto ? 10 : 24, bottom: 0, left: -18 }}>
         <defs>
           <linearGradient id="gradNav" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={C.navy} stopOpacity={0.22} />
@@ -13,7 +14,8 @@ export default function GraficoEvolucion({ evolucion, techoEvol }) {
           </linearGradient>
         </defs>
         <CartesianGrid stroke={C.ruleSoft} vertical={false} />
-        <XAxis dataKey="fecha" tick={{ fontSize: 11, fill: C.inkSoft, fontFamily: F.mono }} tickLine={false} axisLine={false} />
+        <XAxis dataKey="fecha" tick={{ fontSize: 11, fill: C.inkSoft, fontFamily: F.mono }} tickLine={false} axisLine={false}
+          interval="preserveStartEnd" minTickGap={compacto ? 18 : 10} />
         <YAxis domain={[0, techoEvol]} ticks={Array.from({ length: techoEvol / 25 + 1 }, (_, i) => i * 25)} tick={{ fontSize: 11, fill: C.inkSoft, fontFamily: F.mono }} tickLine={false} axisLine={false} tickFormatter={v => v + '%'} />
         <ReferenceLine y={100} stroke={C.navy} strokeOpacity={0.5} strokeWidth={1.5}
           label={{ value: 'objetivo', position: 'insideTopRight', fill: C.navy, fontSize: 11, fontFamily: F.body, fontWeight: 600 }} />

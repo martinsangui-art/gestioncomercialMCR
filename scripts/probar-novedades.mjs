@@ -2,7 +2,7 @@
 import { NOVEDADES, novedadesPendientes } from '../src/lib/novedades.js'
 let fallas = 0
 const ok = (c, m) => { if (c) console.log('✓', m); else { fallas++; console.log('✗', m) } }
-const VISTAS = ['dashboard', 'sedes', 'historial', 'envio', 'bitacora', 'informe']
+const VISTAS = ['dashboard', 'sedes', 'historial', 'envio', 'informe']
 const ids = NOVEDADES.map(n => n.id)
 ok(new Set(ids).size === ids.length, 'novedades: ids únicos')
 ok(NOVEDADES.every(n => /^\d{4}-\d{2}-\d{2}$/.test(n.fecha) && n.titulo && n.detalle?.length), 'novedades: fecha, título y detalle en todas')
