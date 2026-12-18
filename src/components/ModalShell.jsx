@@ -10,12 +10,14 @@ const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRect
 const focalizablesDe = (raiz) => raiz ? [...raiz.querySelectorAll(FOCALIZABLES)].filter(visible) : []
 
 // Modal con encabezado navy + filete dorado, usado por los paneles de gestión.
-export default function ModalShell({ children, onClose, title, sub, maxWidth = 480, cerrable = true }) {
+export default function ModalShell({ children, onClose, title, sub, maxWidth = 480, cerrable = true, confirmarCierre }) {
   const [closing, requestCloseAnimado] = useClosingTransition(onClose)
   // En el celular la ✕ mide 44 px (dedo)
   const lado = useIsMobile() ? 44 : 32
-  // Mientras se guarda algo el modal no se puede cerrar (ni con ✕ ni con Escape)
-  const requestClose = () => { if (cerrable) requestCloseAnimado() }
+  // Mientras se guarda algo el modal no se puede cerrar (ni con ✕ ni con Escape).
+  // confirmarCierre (opcional) pregunta ANTES de la animación de salida: si se
+  // preguntara en onClose, al cancelar el modal quedaría invisible y tapando todo.
+  const requestClose = () => { if (!closing && cerrable && (!confirmarCierre || confirmarCierre())) requestCloseAnimado() }
   // Escape cierra (cada modal decide si en ese momento se puede cerrar: los
   // que están guardando pasan un onClose que no hace nada)
   // Solo el modal de más arriba responde; y si otra capa (ej. el buscador)

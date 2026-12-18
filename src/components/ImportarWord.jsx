@@ -215,7 +215,7 @@ export default function ImportarWord({ semana, sedes, existentes, onAgregadas, d
         </div>
       )}
       {(paso === 'revisar' || paso === 'guardando') && (
-        <ModalShell onClose={() => { if (paso !== 'guardando' && window.confirm('¿Descartar esta revisión? No se guarda nada en la bitácora.')) cerrarRevision() }} cerrable={paso !== 'guardando'}
+        <ModalShell onClose={cerrarRevision} confirmarCierre={() => window.confirm('¿Descartar esta revisión? No se guarda nada en la bitácora.')} cerrable={paso !== 'guardando'}
           title="Notas del Word" sub={`${archivo} · revisá cada fila antes de guardarla en la bitácora`} maxWidth={920}>
           <div style={{ overflow: 'auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: F.body }}>
             <div style={{ fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5 }}>
