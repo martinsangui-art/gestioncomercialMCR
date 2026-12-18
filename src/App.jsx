@@ -90,6 +90,7 @@ const VIEW_META = {
   historial: { title: 'Historial' },
   envio:     { title: 'Envío semanal' },
   informe:   { title: 'Informe semanal' },
+  bitacora:  { title: 'Bitácora de la semana' },
 }
 
 // Aviso breve abajo a la derecha (se va solo)
@@ -116,10 +117,8 @@ function Aviso({ aviso, onClose }) {
 }
 
 function AppShell({ onLogout }) {
-  // 'bitacora' era una pestaña aparte: hoy es parte del Informe semanal.
-  // Cualquier acceso viejo (novedades, estado guardado) cae en 'informe'.
-  const [viewCrudo, setView] = useState('dashboard')
-  const view = viewCrudo === 'bitacora' ? 'informe' : viewCrudo
+  // Bitácora e Informe son dos pestañas (como antes del rediseño de dic 2026)
+  const [view, setView] = useState('dashboard')
   // Novedades: al entrar, si hay algo que este dispositivo no vio, sale el cartel
   const [pendientesNov, setPendientesNov] = useState(() => novedadesPendientes(hoyIso()))
   const [novedades, setNovedades] = useState(null) // null | { lista, todas }
@@ -231,12 +230,11 @@ function AppShell({ onLogout }) {
       <main style={{ maxWidth: 1320, margin: '0 auto', padding: isMobile ? '20px 14px calc(56px + var(--barra-nav-alto, 64px) + env(safe-area-inset-bottom, 0px))' : '32px 24px 72px', opacity: recargando ? 0.72 : 1, transition: 'opacity .2s' }}>
         <PageHeader
           title={meta.title}
-          campana={camp?.nombre} fecha={view === 'informe' ? null : fecha}
+          campana={camp?.nombre} fecha={view === 'informe' || view === 'bitacora' ? null : fecha}
           sedes={(view === 'dashboard' || view === 'sedes') && data.length ? data.length : undefined}
           aviso={null /* el cierre de campaña se avisa en la línea de la semana */}
         >
-          {/* En Informe semanal el PDF propio está en el paso 3: este menú confundiría */}
-          {data.length > 0 && view !== 'informe' && (
+          {data.length > 0 && (
             <InformesPDF
               data={data} historial={historial}
               campanas={campanas} campanaActiva={campanaActiva}
@@ -313,8 +311,8 @@ function AppShell({ onLogout }) {
           {view === 'historial' && (
             <Historial historial={historial} data={data} campanas={campanas} campanaActiva={campanaActiva} onSeleccionChange={setSedesComparacion} />
           )}
-          {view === 'informe' && (
-            <Informe key={view} irABitacora={false} data={data} historial={historial} campanas={campanas} campanaActiva={campanaActiva} sedes={sedes} />
+          {(view === 'informe' || view === 'bitacora') && (
+            <Informe key={view} irABitacora={view === 'bitacora'} data={data} historial={historial} campanas={campanas} campanaActiva={campanaActiva} sedes={sedes} />
           )}
           {view === 'envio' && (
             <Envio

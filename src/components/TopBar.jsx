@@ -8,7 +8,8 @@ const NAV = [
   { id: 'sedes',     label: 'Sedes' },
   { id: 'historial', label: 'Historial' },
   { id: 'envio',     label: 'Envío' },
-  { id: 'informe',   label: 'Informe semanal' },
+  { id: 'bitacora',  label: 'Bitácora' },
+  { id: 'informe',   label: 'Informe' },
 ]
 
 // Barra inferior del celular: rótulos cortos e íconos simples
@@ -17,9 +18,10 @@ const ICONOS = {
   sedes:     <><path d="M3 21h18" /><path d="M5 21V8l7-4 7 4v13" /><path d="M9 21v-6h6v6" /></>,
   historial: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   envio:     <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
+  bitacora:  <><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" /><path d="M9 9h6M9 13h4" /></>,
   informe:   <><path d="M7 3h8l4 4v14H7z" /><path d="M15 3v4h4" /><path d="M10 12h6M10 16h6" /></>,
 }
-const ROTULO_CORTO = { dashboard: 'Tablero', sedes: 'Sedes', historial: 'Historial', envio: 'Envío', informe: 'Informe' }
+const ROTULO_CORTO = { dashboard: 'Tablero', sedes: 'Sedes', historial: 'Historial', envio: 'Envío', bitacora: 'Bitácora', informe: 'Informe' }
 
 function BarraInferior({ view, onView }) {
   return (

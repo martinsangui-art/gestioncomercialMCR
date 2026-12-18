@@ -8,8 +8,7 @@ import { fmtFecha } from '../lib/formato'
 import { normHora } from '../lib/informe'
 
 // Subir el Word con las notas de la semana: Gemini las ordena en filas,
-// Cele las revisa acá y recién al confirmar se guardan como anotaciones
-// (en la pestaña bitacora de la planilla).
+// Cele las revisa acá y recién al confirmar se guardan en la bitácora.
 
 const TIPOS = [['reunion', 'Reunión'], ['auditoria', 'Auditoría'], ['observacion', 'Observación'], ['semana', 'Toda la semana']]
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -80,7 +79,7 @@ function Fila({ f, i, semana, sedes, onCambio }) {
         <div style={{ fontSize: 12.5, color: C.crimson, fontWeight: 700, marginBottom: 8 }}>
           {!f.fecha && f.incluir && 'Falta la fecha: completala o destildá la fila. '}
           {fuera && `Esta fecha no es de la semana del ${fmtFecha(semana.lunes)}: va a aparecer en el informe de su semana. `}
-          {f.duplicada && 'Parece que ya está entre tus anotaciones (por eso quedó destildada).'}
+          {f.duplicada && 'Parece que ya está en la bitácora (por eso quedó destildada).'}
           {f.repetidaEnWord && 'Se repite en el Word: es igual a otra fila de arriba (por eso quedó destildada).'}
         </div>
       )}
@@ -98,9 +97,7 @@ function Fila({ f, i, semana, sedes, onCambio }) {
   )
 }
 
-// renderBoton (opcional): dibuja el disparador a medida. Recibe { abrir,
-// soltar(file), leyendo, avance, disabled }; si no viene, va el botón de siempre.
-export default function ImportarWord({ semana, sedes, existentes, onAgregadas, disabled, onOcupado, renderBoton }) {
+export default function ImportarWord({ semana, sedes, existentes, onAgregadas, disabled, onOcupado }) {
   const inputRef = useRef(null)
   const [paso, setPaso] = useState(null) // null | 'leyendo' | 'revisar' | 'guardando'
   const [archivo, setArchivo] = useState('')
@@ -113,9 +110,6 @@ export default function ImportarWord({ semana, sedes, existentes, onAgregadas, d
   // Mientras se lee o se guarda, la pantalla de atrás no se puede usar
   useEffect(() => { onOcupado?.(paso === 'leyendo' || paso === 'guardando') }, [paso]) // eslint-disable-line
 
-  // Si se desmonta leyendo o guardando, la pantalla de atrás no puede quedar bloqueada
-  useEffect(() => () => onOcupado?.(false), []) // eslint-disable-line
-
   // Al entrar a una semana: si quedó una revisión sin terminar de esa semana, se retoma
   const [recuperada, setRecuperada] = useState(false)
   useEffect(() => {
@@ -127,22 +121,7 @@ export default function ImportarWord({ semana, sedes, existentes, onAgregadas, d
   useEffect(() => {
     if (paso === 'revisar' && filas.length) guardarPendiente({ lunes: semana.lunes, archivo, filas, idLote: idLote.current })
   }, [filas, paso]) // eslint-disable-line
-  const cerrarRevision = () => { setPaso(null); setFilas([]); setRecuperada(false); setDescartar(false); guardarPendiente(null) }
-
-  // Cerrar la revisión (✕ o Escape) no la descarta de una: pide confirmar
-  // abajo, en el mismo modal. Se intercepta antes de que el modal arranque
-  // su animación de salida.
-  const [descartar, setDescartar] = useState(false)
-  const enRevision = paso === 'revisar'
-  useEffect(() => {
-    if (!enRevision) return
-    const esc = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setDescartar(d => !d) } }
-    document.addEventListener('keydown', esc, true)
-    return () => document.removeEventListener('keydown', esc, true)
-  }, [enRevision])
-  const interceptarCerrar = (e) => {
-    if (e.target.closest?.('button[aria-label="Cerrar"]') && enRevision) { e.preventDefault(); e.stopPropagation(); setDescartar(true) }
-  }
+  const cerrarRevision = () => { setPaso(null); setFilas([]); setRecuperada(false); guardarPendiente(null) }
 
   const elegir = async (file) => {
     if (!file) return
@@ -224,47 +203,29 @@ export default function ImportarWord({ semana, sedes, existentes, onAgregadas, d
     <>
       <input ref={inputRef} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         style={{ display: 'none' }} onChange={e => elegir(e.target.files?.[0])} />
-      {renderBoton ? renderBoton({
-        abrir: () => inputRef.current?.click(),
-        soltar: (file) => { if (!disabled && paso !== 'leyendo') elegir(file) },
-        leyendo: paso === 'leyendo', avance, disabled: disabled || paso === 'leyendo',
-      }) : (
-        <button onClick={() => inputRef.current?.click()} disabled={disabled || paso === 'leyendo'} className="btn-press" style={{
+      <button onClick={() => inputRef.current?.click()} disabled={disabled || paso === 'leyendo'} className="btn-press" style={{
         height: 40, padding: '0 16px', borderRadius: 8, fontSize: 14, fontWeight: 800, fontFamily: F.body, whiteSpace: 'nowrap',
         background: '#fff', color: C.navy, border: `1px solid ${C.rule}`, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.45 : 1,
       }}>
         {paso === 'leyendo' ? `Leyendo el Word${avance ? ` (${avance})` : '…'}` : 'Subir Word con notas'}
       </button>
-      )}
       {error && !paso && (
-        <div role="alert" style={{ flexBasis: '100%', borderLeft: `4px solid ${C.crimson}`, background: C.crimsonSoft, padding: '10px 14px', borderRadius: '0 8px 8px 0', fontSize: 13.5, color: C.ink }}>
+        <div role="alert" style={{ flexBasis: '100%', borderLeft: `4px solid ${C.crimson}`, background: '#FBE7EA', padding: '10px 14px', borderRadius: '0 8px 8px 0', fontSize: 13.5, color: C.ink }}>
           {error}
         </div>
       )}
       {(paso === 'revisar' || paso === 'guardando') && (
-        <div onClickCapture={interceptarCerrar} style={{ display: 'contents' }}>
-        <ModalShell onClose={cerrarRevision} cerrable={paso !== 'guardando'}
-          title="Notas del Word" sub={`${archivo} · revisá cada fila antes de sumarla a tus anotaciones`} maxWidth={920}>
-          <div style={{ overflow: 'auto', flex: '1 1 auto', minHeight: 0, padding: 18, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: F.body }}>
+        <ModalShell onClose={() => { if (paso !== 'guardando' && window.confirm('¿Descartar esta revisión? No se guarda nada en la bitácora.')) cerrarRevision() }} cerrable={paso !== 'guardando'}
+          title="Notas del Word" sub={`${archivo} · revisá cada fila antes de guardarla en la bitácora`} maxWidth={920}>
+          <div style={{ overflow: 'auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: F.body }}>
             <div style={{ fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5 }}>
               Gemini ordenó el Word en <b style={{ color: C.ink }}>{filas.length}</b> actividades, con las palabras de tus notas. Corregí lo que haga falta y destildá lo que no va.
               Nada se guarda hasta que toques el botón de abajo.
             </div>
             {recuperada && <div role="status" style={{ borderLeft: `4px solid ${C.navy}`, background: C.celesteSoft, padding: '10px 14px', borderRadius: '0 8px 8px 0', fontSize: 13.5 }}>Retomamos la revisión que había quedado sin terminar. Nada se guardó todavía.</div>}
-            {error && <div role="alert" style={{ borderLeft: `4px solid ${C.crimson}`, background: C.crimsonSoft, padding: '10px 14px', borderRadius: '0 8px 8px 0', fontSize: 13.5 }}>{error}</div>}
+            {error && <div role="alert" style={{ borderLeft: `4px solid ${C.crimson}`, background: '#FBE7EA', padding: '10px 14px', borderRadius: '0 8px 8px 0', fontSize: 13.5 }}>{error}</div>}
             {filas.map((f, i) => <Fila key={i} f={f} i={i} semana={semana} sedes={sedes} onCambio={(c, v) => cambiar(i, c, v)} />)}
           </div>
-          {descartar ? (
-            <div role="alertdialog" aria-label="Descartar la revisión" style={{
-              padding: '12px 18px', borderTop: `3px solid ${C.warn}`, background: C.warnSoft, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: F.body,
-            }}>
-              <span style={{ flex: '1 1 240px', fontSize: 14, color: C.warnInk, lineHeight: 1.45 }}>
-                <b>¿Descartar esta revisión?</b> No se guarda ninguna de estas {filas.length} filas en tus anotaciones.
-              </span>
-              <button onClick={() => setDescartar(false)} autoFocus className="btn-press" style={{ ...botonConfirma, background: '#fff', color: C.navy, border: `1px solid ${C.rule}` }}>Seguir revisando</button>
-              <button onClick={cerrarRevision} className="btn-press" style={{ ...botonConfirma, background: '#fff', color: C.crimson, border: `1px solid ${C.crimson}` }}>Descartar</button>
-            </div>
-          ) : (
           <div style={{ padding: '12px 18px', borderTop: `1px solid ${C.rule}`, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontFamily: F.body }}>
             <span style={{ ...rotulo, color: sinFecha ? C.crimson : C.inkSoft }}>
               {sinFecha ? `${sinFecha} sin fecha` : `${elegidas.length} de ${filas.length} para guardar`}
@@ -273,17 +234,11 @@ export default function ImportarWord({ semana, sedes, existentes, onAgregadas, d
               marginLeft: 'auto', height: 42, padding: '0 18px', borderRadius: 8, border: 'none', fontSize: 14.5, fontWeight: 800, fontFamily: F.body,
               background: C.navy, color: '#fff', cursor: 'pointer', opacity: !elegidas.length || sinFecha > 0 ? 0.45 : 1,
             }}>
-              {paso === 'guardando' ? 'Guardando…' : `Agregar ${elegidas.length} a tus anotaciones`}
+              {paso === 'guardando' ? 'Guardando…' : `Agregar ${elegidas.length} a la bitácora`}
             </button>
           </div>
-          )}
         </ModalShell>
-        </div>
       )}
     </>
   )
-}
-
-const botonConfirma = {
-  minHeight: 44, padding: '0 16px', borderRadius: 8, fontSize: 14, fontWeight: 800, fontFamily: F.body, cursor: 'pointer', whiteSpace: 'nowrap',
 }
